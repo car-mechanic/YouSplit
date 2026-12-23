@@ -74,6 +74,31 @@ class ExchangeRateTest(unittest.TestCase):
         with self.assertRaises(currency.ExchangeRateError):
             fetch("USD", handler)
 
+    def test_timeout_and_unusable_numbers_become_exchange_rate_error(self) -> None:
+        def timeout(request: httpx.Request) -> httpx.Response:
+            raise httpx.ReadTimeout("too slow")
+
+        cases = {
+            "timeout": timeout,
+            "nan": lambda r: httpx.Response(200, text='{"rates": {"EUR": NaN}}'),
+            "infinity": lambda r: httpx.Response(200, text='{"rates": {"EUR": Infinity}}'),
+            "list instead of object": lambda r: httpx.Response(200, json=[]),
+            "unknown currency": lambda r: httpx.Response(404, json={"message": "not found"}),
+        }
+        for name, handler in cases.items():
+            with self.subTest(name), self.assertRaises(currency.ExchangeRateError):
+                fetch("USD", handler)
+
+    def test_redirect_to_the_new_domain_is_followed(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.host == "new.example":
+                return httpx.Response(200, json={"rates": {"EUR": 0.92}})
+            return httpx.Response(
+                301, headers={"Location": f"https://new.example/latest?{request.url.query.decode()}"}
+            )
+
+        self.assertEqual(fetch("USD", handler), 0.92)
+
 
 if __name__ == "__main__":
     unittest.main()

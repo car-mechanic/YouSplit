@@ -6,6 +6,7 @@ Ausfuehren (im backend-Ordner):
 """
 
 import os
+import random
 import sys
 import unittest
 from dataclasses import dataclass, field
@@ -106,6 +107,62 @@ class SettlementTest(unittest.TestCase):
         result = calculate_settlement(expenses, ["Kev", "Anna", "Tom"])
         self.assertAlmostEqual(sum(nets(result).values()), 0.0, places=1)
 
+    def test_split_ratio_in_foreign_currency_is_converted(self) -> None:
+        expense = Exp("Kev", 100.0, split_ratio=0.25, exchange_rate=0.5)
+        result = calculate_settlement([expense], ["Kev", "Anna"])
+        kev, anna = result.balances
+        self.assertEqual((kev.paid, kev.share, kev.net), (50.0, 12.5, 37.5))
+        self.assertEqual((anna.paid, anna.share, anna.net), (0.0, 37.5, -37.5))
+
+    def test_payer_missing_in_splits_consumes_nothing(self) -> None:
+        result = calculate_settlement([Exp("Kev", 30.0, splits={"Anna": 10.0, "Tom": 20.0})])
+        self.assertEqual(nets(result), {"Kev": 30.0, "Anna": -10.0, "Tom": -20.0})
+
+    def test_persons_keep_member_order_without_duplicates(self) -> None:
+        expenses = [Exp("Tom", 10.0, splits={"Mia": 5.0, "Anna": 5.0}), Exp("Anna", 5.0)]
+        self.assertEqual(
+            collect_persons(expenses, ["Anna", "Kev", "Anna"]),
+            ["Anna", "Kev", "Tom", "Mia"],
+        )
+
+    def test_largest_debtor_pays_largest_creditor_first(self) -> None:
+        expenses = [
+            Exp("A", 70.0, splits={"C": 50.0, "D": 20.0}),
+            Exp("B", 30.0, splits={"C": 10.0, "D": 20.0}),
+        ]
+        result = calculate_settlement(expenses)
+        self.assertEqual(
+            [(t.from_person, t.to_person, t.amount) for t in result.transactions],
+            [("C", "A", 60.0), ("D", "A", 10.0), ("D", "B", 30.0)],
+        )
+
+    def test_differences_below_half_a_cent_need_no_transfer(self) -> None:
+        # 0.01 of a currency worth 0.4 EUR: Anna owes 0.004 EUR
+        expense = Exp("Kev", 0.01, exchange_rate=0.4, splits={"Anna": 0.01})
+        self.assertEqual(calculate_settlement([expense]).transactions, [])
+
+    def test_random_cent_splits_settle_to_zero(self) -> None:
+        rng = random.Random(3)
+        for run in range(200):
+            names = [f"P{i}" for i in range(rng.randint(2, 7))]
+            expenses = []
+            for _ in range(rng.randint(1, 15)):
+                parts = {name: rng.randint(0, 5000) / 100 for name in names}
+                expenses.append(
+                    Exp(rng.choice(names), round(sum(parts.values()), 2), splits=parts)
+                )
+            result = calculate_settlement(expenses)
+            open_amounts = nets(result)
+            for t in result.transactions:
+                self.assertGreater(t.amount, 0)
+                self.assertNotEqual(t.from_person, t.to_person)
+                open_amounts[t.from_person] += t.amount
+                open_amounts[t.to_person] -= t.amount
+            with self.subTest(run=run):
+                self.assertLessEqual(len(result.transactions), len(names) - 1)
+                for value in open_amounts.values():
+                    self.assertAlmostEqual(value, 0.0, places=6)
+
 
 class FairSplitTest(unittest.TestCase):
     def test_leere_personenliste(self) -> None:
@@ -122,6 +179,17 @@ class FairSplitTest(unittest.TestCase):
         self.assertEqual(
             fair_split(10.0, ["A", "B", "C"]), {"A": 3.34, "B": 3.33, "C": 3.33}
         )
+
+    def test_single_person_gets_everything(self) -> None:
+        self.assertEqual(fair_split(12.34, ["A"]), {"A": 12.34})
+
+    def test_shares_are_whole_cents_despite_float_noise(self) -> None:
+        # 0.29 * 100 and 1.15 * 100 are slightly below the whole cent as floats
+        self.assertEqual(fair_split(0.29, ["A", "B"]), {"A": 0.15, "B": 0.14})
+        self.assertEqual(fair_split(1.15, ["A", "B"]), {"A": 0.58, "B": 0.57})
+
+    def test_less_cents_than_persons(self) -> None:
+        self.assertEqual(fair_split(0.02, ["A", "B", "C"]), {"A": 0.02, "B": 0.0, "C": 0.0})
 
 
 if __name__ == "__main__":

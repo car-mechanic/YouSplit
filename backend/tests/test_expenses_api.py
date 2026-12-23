@@ -174,6 +174,39 @@ class ExpensesApiTest(unittest.TestCase):
         self.assertEqual(self.client.delete(f"{self.url}/{created['id']}").status_code, 404)
         self.assertEqual(self.client.get(f"/api/lists/{self.list_id}").json()["expenses"], [])
 
+    def test_failed_update_changes_nothing(self) -> None:
+        created = self.post().json()
+        failing = mock.AsyncMock(side_effect=ExchangeRateError("offline"))
+        with mock.patch.object(lists, "get_exchange_rate", failing):
+            response = self.put(created["id"], title="Neu", currency="USD")
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(self.put(created["id"], title="Neu", amount=0).status_code, 422)
+        stored = self.client.get(f"/api/lists/{self.list_id}").json()["expenses"]
+        self.assertEqual(stored, [created])
+
+    def test_update_without_date_clears_it(self) -> None:
+        created = self.post().json()
+        body = expense(category="Lebensmittel")
+        del body["receipt_date"]
+        response = self.client.put(f"{self.url}/{created['id']}", json=body)
+        self.assertIsNone(response.json()["receipt_date"])
+
+    def test_update_skips_the_duplicate_check(self) -> None:
+        self.post()
+        second = self.post(amount=10.0).json()
+        self.assertEqual(self.put(second["id"]).status_code, 200)
+
+    def test_delete_keeps_the_other_expenses(self) -> None:
+        first, second = self.post().json(), self.post(amount=10.0).json()
+        self.client.delete(f"{self.url}/{first['id']}")
+        stored = self.client.get(f"/api/lists/{self.list_id}").json()["expenses"]
+        self.assertEqual([e["id"] for e in stored], [second["id"]])
+
+    def test_expense_without_date_counts_as_today_for_duplicates(self) -> None:
+        self.assertEqual(self.post(receipt_date=None).status_code, 201)
+        self.assertEqual(self.post(receipt_date=None).status_code, 409)
+        self.assertEqual(self.post(receipt_date=None, amount=1.0).status_code, 201)
+
     # ---------- Kassensturz ----------
 
     def test_kassensturz_endpoint(self) -> None:
