@@ -97,11 +97,25 @@ class CategoryRulesApiTest(unittest.TestCase):
                 self.assertIn("mindestens 3", response.json()["detail"])
         self.assertEqual(self.save("Edk").status_code, 201)
 
-    def test_rejects_unknown_category(self) -> None:
-        response = self.save("Hans Meier", "Freizeit")
-        self.assertEqual(response.status_code, 422)
-        self.assertIn("Unbekannte Kategorie", response.json()["detail"])
+    def test_accepts_any_category_but_no_empty_or_too_long_one(self) -> None:
+        for category in ("", "   ", "x" * 101):
+            with self.subTest(category=category):
+                self.assertEqual(self.save("Hans Meier", category).status_code, 422)
         self.assertEqual(self.client.get(self.url()).json(), [])
+
+        for keyword, category in (("Kino", "Freizeit"), ("Hofgut", "Urlaubskasse")):
+            with self.subTest(category=category):
+                response = self.save(keyword, category)
+                self.assertEqual(response.status_code, 201)
+                self.assertEqual(response.json()["category"], category)
+
+    def test_keyword_is_not_logged(self) -> None:
+        with self.assertLogs("yousplit.category_rules", "INFO") as logs:
+            rule_id = self.save("Hans Meier").json()["id"]
+            self.save("HANS MEIER", "Freizeit")
+            self.client.delete(f"{self.url()}/{rule_id}")
+        self.assertEqual(len(logs.output), 3)
+        self.assertNotIn("meier", " ".join(logs.output).lower())
 
     # ---------- access ----------
 
@@ -168,6 +182,14 @@ class CategoryRulesApiTest(unittest.TestCase):
 
         unknown = f"/api/lists/{uuid.uuid4()}/bank-statement/classify"
         self.assertEqual(self.client.post(unknown, json=body).status_code, 404)
+
+    def test_rule_with_other_category_is_recognized_but_not_food(self) -> None:
+        self.save("Hans Meier", "Haushalt")
+        url = f"/api/lists/{self.list_id}/bank-statement/classify"
+        classified = self.client.post(url, json={"descriptions": [OWNER_TEXT]})
+        for result in (self.parse()[0], classified.json()["results"][0]):
+            self.assertEqual(result["category"], "Haushalt")
+            self.assertFalse(result["is_food"])
 
     def test_classify_endpoint_limits_batch_and_text_length(self) -> None:
         url = f"/api/lists/{self.list_id}/bank-statement/classify"

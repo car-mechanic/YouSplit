@@ -357,9 +357,9 @@ class SettlementResponse(BaseModel):
 class CategoryRuleCreate(BaseModel):
     """Request body to remember a merchant ("Haendler merken").
 
-    Only the field types are checked here. Minimum length (on the folded
-    keyword) and the allowed categories live in ``category_rules`` so the API
-    can answer with a readable German ``detail`` instead of a field list.
+    Only the field types are checked here. The minimum length (on the folded
+    keyword) lives in ``category_rules`` so the API can answer with a readable
+    German ``detail`` instead of a field list.
     """
 
     recipient_keyword: Title

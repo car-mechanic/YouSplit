@@ -105,7 +105,7 @@ class CategoryRule(Base):
     Created from the bank statement preview ("Haendler merken") and applied by
     ``bank_statement.classify`` before the merchant list, so owner names like
     "Hans Meier e.K." are recognized next time and false hits can be ignored.
-    Logic and allowed categories: ``category_rules``.
+    Logic: ``category_rules``.
     """
 
     __tablename__ = "category_rules"

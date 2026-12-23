@@ -18,13 +18,25 @@ export const DEFAULT_CATEGORIES = [
 export const FALLBACK_CATEGORY = "Sonstiges";
 
 /**
- * Categories of a remembered merchant (bank statement import). Mirror of
- * `category_rules.RULE_CATEGORIES` in the backend. The import only creates
- * grocery expenses, so a rule says either "food" or "not food, ignore it".
+ * Special categories of a remembered merchant (bank statement import), mirror
+ * of `bank_statement.CATEGORY_FOOD` and `category_rules.CATEGORY_IGNORE`. Food is
+ * preselected in the preview; the marker says "not food" without a category.
  */
 export const RULE_CATEGORY_FOOD = "Lebensmittel";
 export const RULE_CATEGORY_IGNORE = "Ignorieren";
-export const RULE_CATEGORIES = [RULE_CATEGORY_FOOD, RULE_CATEGORY_IGNORE] as const;
+
+/**
+ * Categories a merchant can be remembered with: all of the list, the current
+ * one even if no expense uses it (yet), and the "not food" marker at the end.
+ */
+export function ruleCategoryOptions(
+  categories: readonly string[],
+  current: string,
+): string[] {
+  const options = new Set([...categories, current]);
+  options.delete(RULE_CATEGORY_IGNORE);
+  return [...options, RULE_CATEGORY_IGNORE];
+}
 
 /** Display name of a rule category in the import view. */
 export function ruleCategoryLabel(category: string): string {

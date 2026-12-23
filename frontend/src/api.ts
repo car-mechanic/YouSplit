@@ -416,7 +416,7 @@ export interface CategoryRule {
   id: string;
   list_id: string;
   recipient_keyword: string;
-  /** `RULE_CATEGORY_FOOD` or `RULE_CATEGORY_IGNORE` (categories.ts). */
+  /** Any category of the list or `RULE_CATEGORY_IGNORE` (categories.ts). */
   category: string;
 }
 

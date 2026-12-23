@@ -29,9 +29,13 @@ import type {
   CategoryRule,
   Expense,
 } from "../api";
-import { importCategoryOptions, rowCategory } from "../bankCategories";
 import {
-  RULE_CATEGORIES,
+  canRememberMerchant,
+  importCategoryOptions,
+  rememberCategory,
+  rowCategory,
+} from "../bankCategories";
+import {
   RULE_CATEGORY_FOOD,
   RULE_CATEGORY_IGNORE,
   ruleCategoryLabel,
@@ -39,13 +43,15 @@ import {
 import {
   applyClassifications,
   isKeywordValid,
-  MIN_KEYWORD_LENGTH,
+  RULES_VISIBILITY_HINT,
   suggestKeyword,
 } from "../merchantRules";
 import { formatDate, formatEuro } from "../format";
 import { collectParticipants } from "../participants";
 import { initialPayer, payerStorageKey } from "../payerStorage";
 import BankRowCategory from "./BankRowCategory";
+import RememberMerchantForm from "./RememberMerchantForm";
+import type { RememberDraft } from "./RememberMerchantForm";
 
 // Sentinel-Wert des Dropdowns für "Neue Person hinzufügen …"
 const NEW_PAYER = "__new__";
@@ -76,13 +82,6 @@ function titleOf(transaction: BankTransaction): string {
   if (transaction.label) return transaction.label;
   const cleaned = transaction.description.replace(BOOKING_TYPE_PREFIX, "");
   return (cleaned || transaction.description).slice(0, 60);
-}
-
-/** Open "Händler merken" form of one preview row. */
-interface RememberDraft {
-  index: number;
-  keyword: string;
-  category: string;
 }
 
 /** Cent-genau summieren (Fließkomma-Drift vermeiden). */
@@ -281,14 +280,15 @@ function BankStatementView({
 
   /** The default category is what the user just decided for this row. */
   function openRemember(transaction: BankTransaction) {
-    const checked = selected.has(transaction.index);
-    const category =
-      !checked && transaction.is_food ? RULE_CATEGORY_IGNORE : RULE_CATEGORY_FOOD;
     setRememberError(null);
     setRemember({
       index: transaction.index,
       keyword: suggestKeyword(transaction.description, transaction.label),
-      category,
+      category: rememberCategory(
+        transaction,
+        selected.has(transaction.index),
+        categoryOverrides,
+      ),
     });
   }
 
@@ -300,9 +300,12 @@ function BankStatementView({
    *
    * Both updates are functional: ticks the user sets while the request runs
    * stay, and the result is dropped if the preview changed meanwhile (new
-   * file, reset or a newer reclassification).
+   * file, reset or a newer reclassification). `keep` holds the rows whose
+   * category the user set by hand; they stay ticked.
    */
-  async function refreshPreview(): Promise<void> {
+  async function refreshPreview(
+    keep: ReadonlySet<number> = new Set(categoryOverrides.keys()),
+  ): Promise<void> {
     const snapshot = preview;
     if (!snapshot) return;
     const expenseRows = snapshot.transactions.filter((t) => t.amount < 0);
@@ -327,8 +330,13 @@ function BankStatementView({
     );
     setSelected(
       (prev) =>
-        applyClassifications(snapshot.transactions, expenseRows, results, prev)
-          .selected,
+        applyClassifications(
+          snapshot.transactions,
+          expenseRows,
+          results,
+          prev,
+          keep,
+        ).selected,
     );
   }
 
@@ -352,8 +360,17 @@ function BankStatementView({
         a.recipient_keyword.localeCompare(b.recipient_keyword, "de"),
       ),
     );
+    const keep = new Set(categoryOverrides.keys());
+    if (saved.category !== RULE_CATEGORY_IGNORE) {
+      // The user just named the category of this booking, so the row takes it
+      // even if the edited keyword does not match it.
+      chooseCategory(remember.index, saved.category);
+      keep.add(remember.index);
+      // A former food row moves to the collapsed section; keep it visible.
+      if (saved.category !== RULE_CATEGORY_FOOD) setShowOthers(true);
+    }
     try {
-      await refreshPreview();
+      await refreshPreview(keep);
       setRemember(null);
     } catch (err) {
       setRememberError(
@@ -456,11 +473,9 @@ function BankStatementView({
 
   function renderRow(transaction: BankTransaction) {
     const checked = selected.has(transaction.index);
-    // Offer to remember the merchant where the detection did not help: no hit
-    // at all, or the user overrode it (picked a non-food row, dropped a food row).
     const canRemember =
       stage === "preview" &&
-      (transaction.category === null || checked !== transaction.is_food);
+      canRememberMerchant(transaction, checked, categoryOverrides);
     const draft = remember?.index === transaction.index ? remember : null;
     return (
       <li key={transaction.index}>
@@ -518,85 +533,21 @@ function BankStatementView({
             Händler merken
           </button>
         )}
-        {draft && renderRememberForm(draft)}
-      </li>
-    );
-  }
-
-  function renderRememberForm(draft: RememberDraft) {
-    const valid = isKeywordValid(draft.keyword);
-    const fieldClass =
-      "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30";
-    return (
-      <div className="mt-2 rounded-xl border border-emerald-100 bg-emerald-50/40 px-3 py-3 sm:ml-7">
-        <label
-          htmlFor={`remember-keyword-${draft.index}`}
-          className="mb-1 block text-xs font-medium text-gray-700"
-        >
-          Stichwort (Händler oder Empfänger)
-        </label>
-        <input
-          id={`remember-keyword-${draft.index}`}
-          type="text"
-          value={draft.keyword}
-          onChange={(event) =>
-            setRemember({ ...draft, keyword: event.target.value })
-          }
-          maxLength={200}
-          placeholder="z. B. Hans Meier e.K."
-          className={fieldClass}
-        />
-        <label
-          htmlFor={`remember-category-${draft.index}`}
-          className="mb-1 mt-2 block text-xs font-medium text-gray-700"
-        >
-          Buchungen mit diesem Stichwort sind
-        </label>
-        <select
-          id={`remember-category-${draft.index}`}
-          value={draft.category}
-          onChange={(event) =>
-            setRemember({ ...draft, category: event.target.value })
-          }
-          className={fieldClass}
-        >
-          {RULE_CATEGORIES.map((category) => (
-            <option key={category} value={category}>
-              {ruleCategoryLabel(category)}
-            </option>
-          ))}
-        </select>
-        <p className="mt-1 text-xs text-gray-400">
-          {valid
-            ? "Gilt ab jetzt für diese Liste, auch für die übrigen Buchungen dieses Auszugs."
-            : `Mindestens ${MIN_KEYWORD_LENGTH} Buchstaben oder Ziffern.`}
-        </p>
-        {rememberError && (
-          <p className="mt-1 text-xs text-red-600">{rememberError}</p>
-        )}
-        <div className="mt-2 flex justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => {
+        {draft && (
+          <RememberMerchantForm
+            draft={draft}
+            categories={categories}
+            busy={rememberBusy}
+            error={rememberError}
+            onChange={setRemember}
+            onSave={() => void handleRememberSave()}
+            onCancel={() => {
               setRemember(null);
               setRememberError(null);
             }}
-            disabled={rememberBusy}
-            className="rounded-lg px-3 py-1.5 text-xs font-semibold text-gray-600 transition hover:bg-gray-100 disabled:opacity-50"
-          >
-            Abbrechen
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleRememberSave()}
-            disabled={rememberBusy || !valid}
-            className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-gray-300"
-          >
-            {rememberBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            Merken
-          </button>
-        </div>
-      </div>
+          />
+        )}
+      </li>
     );
   }
 
@@ -618,6 +569,9 @@ function BankStatementView({
             }`}
           />
         </button>
+        {showRules && (
+          <p className="mt-2 text-xs text-gray-500">{RULES_VISIBILITY_HINT}</p>
+        )}
         {showRules &&
           (rules.length === 0 ? (
             <p className="mt-2 rounded-xl bg-gray-50 px-4 py-3 text-xs text-gray-500">

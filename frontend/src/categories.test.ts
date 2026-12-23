@@ -3,6 +3,7 @@ import {
   categoryLabel,
   categoryOptions,
   DEFAULT_CATEGORIES,
+  ruleCategoryOptions,
   suggestCategory,
 } from "./categories";
 import { makeExpense } from "./testExpense";
@@ -24,6 +25,22 @@ describe("categoryOptions", () => {
       ...DEFAULT_CATEGORIES,
       "Geschenke",
       "Urlaubskasse",
+    ]);
+  });
+});
+
+describe("ruleCategoryOptions", () => {
+  it("offers all categories, the current one and the marker once at the end", () => {
+    const list = ["Lebensmittel", "Haushalt"];
+    expect(ruleCategoryOptions(list, "Haushalt")).toEqual([...list, "Ignorieren"]);
+    expect(ruleCategoryOptions(list, "Garten")).toEqual([
+      ...list,
+      "Garten",
+      "Ignorieren",
+    ]);
+    expect(ruleCategoryOptions(["Ignorieren", ...list], "Ignorieren")).toEqual([
+      ...list,
+      "Ignorieren",
     ]);
   });
 });

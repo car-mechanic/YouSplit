@@ -3,6 +3,10 @@
 ## Unreleased
 - Bank statement import: every ticked booking has its own category. It starts
   with the recognized one and can be changed in the preview.
+- Remembered merchants work with every category, not only groceries. Example:
+  "Stadtwerke" as "Haushalt". Only groceries are ticked automatically.
+- Merchant keywords no longer appear in the log. The import view now says that
+  everyone with the list link can see remembered merchants.
 - Home Assistant: "Meine Listen" only shows lists you created and lists you are
   linked to as a person. Lists without a known creator (created before this
   version or via port 8099) stay visible to everyone who has opened them.

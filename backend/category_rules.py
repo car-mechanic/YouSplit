@@ -5,9 +5,10 @@ e.K." -> "Lebensmittel". ``bank_statement.classify`` applies the rules before
 the merchant list and the owner-market heuristic, so a rule is how a user fixes
 what no fixed list can cover: owner names and false hits.
 
-The import only distinguishes groceries from everything else (it creates
-grocery expenses), so a rule can express exactly two things: "this is food" or
-"this is not food, ignore it". Any finer category would have no effect.
+A rule can name any category of the list. Only food is preselected in the
+preview; ``CATEGORY_IGNORE`` says "not food" without naming a category.
+
+Keywords may be names of private persons, so they never go to the log.
 
 Kept free of FastAPI so the logic stays testable; the router only maps
 ``RuleError`` to HTTP status codes.
@@ -23,11 +24,9 @@ import models
 
 logger = logging.getLogger("yousplit.category_rules")
 
-CATEGORY_FOOD = bank_statement.CATEGORY_FOOD
 # Marker for "not groceries": a rule hit with any category other than food
 # makes the booking non-food, so this needs no special case in ``classify``.
 CATEGORY_IGNORE = "Ignorieren"
-RULE_CATEGORIES = (CATEGORY_FOOD, CATEGORY_IGNORE)
 
 # Shorter keywords would hit far too many bookings ("EK", "AG", "DM" as part
 # of unrelated text). Only letters and digits of the folded form count, so
@@ -60,15 +59,6 @@ def normalize_keyword(raw: str) -> str:
             "oder Ziffern lang sein."
         )
     return keyword
-
-
-def validate_category(category: str) -> str:
-    if category not in RULE_CATEGORIES:
-        raise RuleError(
-            f"Unbekannte Kategorie '{category}' (erlaubt: "
-            f"{', '.join(RULE_CATEGORIES)})."
-        )
-    return category
 
 
 def list_rules(db: Session, list_id: uuid.UUID) -> list[models.CategoryRule]:
@@ -104,7 +94,6 @@ def upsert_rule(
     as a stored column (no migrations here) for a race that hardly happens.
     """
     keyword = normalize_keyword(raw_keyword)
-    category = validate_category(category)
     key = bank_statement.fold_keyword(keyword)
 
     existing = list_rules(db, list_id)
@@ -114,7 +103,7 @@ def upsert_rule(
             rule.category = category
             db.commit()
             db.refresh(rule)
-            logger.info("Rule updated (list %s): %r -> %s", list_id, keyword, category)
+            logger.info("Rule %s updated (list %s)", rule.id, list_id)
             return rule, False
 
     if len(existing) >= MAX_RULES_PER_LIST:
@@ -128,7 +117,7 @@ def upsert_rule(
     db.add(rule)
     db.commit()
     db.refresh(rule)
-    logger.info("Rule created (list %s): %r -> %s", list_id, keyword, category)
+    logger.info("Rule %s created (list %s)", rule.id, list_id)
     return rule, True
 
 
@@ -139,4 +128,4 @@ def delete_rule(db: Session, list_id: uuid.UUID, rule_id: uuid.UUID) -> None:
         raise RuleError("Gemerkter Händler nicht gefunden.", status_code=404)
     db.delete(rule)
     db.commit()
-    logger.info("Rule deleted (list %s): %r", list_id, rule.recipient_keyword)
+    logger.info("Rule %s deleted (list %s)", rule_id, list_id)

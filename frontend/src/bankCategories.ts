@@ -39,3 +39,42 @@ export function importCategoryOptions(
 ): string[] {
   return [...new Set([...categoryOptions(expenses), ...overrides.values()])];
 }
+
+/**
+ * What the user decided about a row, or `null` if nothing is known yet.
+ * Unticking recognized food means "not food"; a duplicate is unticked by the
+ * app itself and says nothing.
+ */
+function decidedCategory(
+  transaction: BankTransaction,
+  checked: boolean,
+  overrides: CategoryOverrides,
+): string | null {
+  if (checked) return rowCategory(transaction, overrides);
+  if (transaction.is_food && !transaction.duplicate) return RULE_CATEGORY_IGNORE;
+  return transaction.category;
+}
+
+/** Remembering helps if the recognition found nothing or the user disagrees. */
+export function canRememberMerchant(
+  transaction: BankTransaction,
+  checked: boolean,
+  overrides: CategoryOverrides,
+): boolean {
+  return (
+    transaction.category === null ||
+    decidedCategory(transaction, checked, overrides) !== transaction.category
+  );
+}
+
+/** Category the "Händler merken" form of a row starts with. */
+export function rememberCategory(
+  transaction: BankTransaction,
+  checked: boolean,
+  overrides: CategoryOverrides,
+): string {
+  return (
+    decidedCategory(transaction, checked, overrides) ??
+    rowCategory(transaction, overrides)
+  );
+}

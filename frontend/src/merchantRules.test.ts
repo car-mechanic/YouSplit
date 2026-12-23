@@ -109,4 +109,31 @@ describe("applyClassifications", () => {
     // unrelated selections kept.
     expect([...result.selected].sort()).toEqual([0, 7]);
   });
+
+  it("keeps rows ticked whose category the user set, unless they are ignored", () => {
+    const food = { category: "Lebensmittel", is_food: true };
+    const rows = [0, 1, 2].map((index) => row({ index, ...food }));
+    const household = { category: "Haushalt", label: "Rewe", is_food: false };
+    const result = applyClassifications(
+      rows,
+      rows,
+      [household, household, { ...household, category: "Ignorieren" }],
+      new Set([0, 1, 2]),
+      new Set([1, 2]),
+    );
+    expect([...result.selected]).toEqual([1]);
+  });
+
+  it("does not select a merchant recognized with another category", () => {
+    const rows = [row({ index: 0 }), row({ index: 1 })];
+    const household = { category: "Haushalt", label: "Stadtwerke", is_food: false };
+    const result = applyClassifications(
+      rows,
+      rows,
+      [household, household],
+      new Set([1]),
+    );
+    expect(result.transactions.map((t) => t.category)).toEqual(["Haushalt", "Haushalt"]);
+    expect([...result.selected]).toEqual([1]);
+  });
 });

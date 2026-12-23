@@ -1,4 +1,5 @@
 import type { BankClassification, BankTransaction } from "./api";
+import { RULE_CATEGORY_IGNORE } from "./categories";
 
 /**
  * Helpers for remembered merchants in the bank statement import. Matching
@@ -8,6 +9,10 @@ import type { BankClassification, BankTransaction } from "./api";
 
 /** Same minimum as `category_rules.MIN_KEYWORD_LENGTH` in the backend. */
 export const MIN_KEYWORD_LENGTH = 3;
+
+/** Rules may name private recipients, and the link is the only protection. */
+export const RULES_VISIBILITY_HINT =
+  "Gemerkte Händler sehen alle, die den Link zur Liste haben.";
 
 /** Longest suggestion; owner names rarely need more. */
 const MAX_SUGGESTION_LENGTH = 60;
@@ -100,13 +105,16 @@ export function suggestKeyword(description: string, label: string | null): strin
  * `results` belong to `expenseRows` in the same order (only expenses are sent).
  * Selection follows only rows whose food status changed: newly recognized food
  * is preselected (unless it already exists in the list), rows that are no
- * longer food are deselected. Everything the user picked by hand stays.
+ * longer food are deselected. Everything the user picked by hand stays, and so
+ * do former food rows in `keep` (category set by hand) unless a rule now
+ * ignores them.
  */
 export function applyClassifications(
   transactions: BankTransaction[],
   expenseRows: BankTransaction[],
   results: BankClassification[],
   selected: ReadonlySet<number>,
+  keep: ReadonlySet<number> = new Set(),
 ): { transactions: BankTransaction[]; selected: Set<number> } {
   const byIndex = new Map<number, BankClassification>();
   expenseRows.forEach((row, position) => {
@@ -121,7 +129,9 @@ export function applyClassifications(
     const isFood = result.is_food && transaction.amount < 0;
     if (isFood !== transaction.is_food) {
       if (isFood && !transaction.duplicate) nextSelected.add(transaction.index);
-      if (!isFood) nextSelected.delete(transaction.index);
+      const kept =
+        keep.has(transaction.index) && result.category !== RULE_CATEGORY_IGNORE;
+      if (!isFood && !kept) nextSelected.delete(transaction.index);
     }
     return {
       ...transaction,

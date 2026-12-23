@@ -62,8 +62,9 @@ add it yourself. The format is explained at the top of the file.
 
 You can also teach a list a merchant in the bank statement preview. For an
 unrecognized or wrongly classified booking, choose "Remember merchant",
-confirm or edit the suggested keyword, and pick "Groceries" or "Not
-groceries". The rule applies to that list only, takes precedence over the
+confirm or edit the suggested keyword, and pick a category or "Not
+groceries". Only groceries are ticked automatically next time. Everyone with
+the list link can see the remembered merchants. The rule applies to that list only, takes precedence over the
 built-in list and the heuristic, and matches whole words only. The preview is
 reclassified immediately. Under "Remembered merchants" you can view and
 delete the rules.
