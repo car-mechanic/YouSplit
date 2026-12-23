@@ -154,33 +154,47 @@ from `.env`.
 
 ```bash
 cp .env.example .env      # then set POSTGRES_PASSWORD
-docker compose -f docker-compose.prod.yml up -d --build
+docker compose -p yousplit-prod -f docker-compose.prod.yml up -d --build
 ```
+
+Keep `-p yousplit-prod` in every production command. Without it, a
+`COMPOSE_PROJECT_NAME` in your shell or `.env` makes both setups share one
+database volume.
 
 YouSplit is then available at http://localhost:8000 (port: `APP_PORT`). If you
 use the Cloudflare tunnel, point its public hostname to `http://app:8000`.
 
 The production setup has its own, initially empty database. To take over data
 from the development setup, run this block before the first start (Bash, not
-PowerShell). It replaces everything in the production database:
+PowerShell). It only imports into a production database without YouSplit data:
 
 ```bash
+docker compose -p yousplit-prod -f docker-compose.prod.yml up -d --wait db &&
+docker compose -p yousplit-prod -f docker-compose.prod.yml exec -T db psql -q -U yousplit -d yousplit -c 'DO $$BEGIN IF to_regclass($t$public.shared_lists$t$) IS NOT NULL THEN RAISE EXCEPTION $t$Stopped, nothing was changed: the production database already contains YouSplit data.$t$; END IF; END$$' &&
 docker compose -f docker-compose.yml --profile tunnel stop backend frontend cloudflared &&
 docker compose -f docker-compose.yml up -d --wait db &&
 docker compose -f docker-compose.yml exec -T db pg_dump -U yousplit --no-owner yousplit > backup.sql &&
 grep -q "CREATE TABLE public.shared_lists" backup.sql &&
-docker compose -f docker-compose.prod.yml up -d --wait db &&
-docker compose -f docker-compose.prod.yml exec -T db psql -q -U yousplit -d yousplit -v ON_ERROR_STOP=1 --single-transaction -c "DROP SCHEMA public CASCADE" -c "CREATE SCHEMA public" -f - < backup.sql &&
-docker compose -f docker-compose.prod.yml up -d --build
+docker compose -p yousplit-prod -f docker-compose.prod.yml exec -T db psql -q -U yousplit -d yousplit -v ON_ERROR_STOP=1 --single-transaction -c "DROP SCHEMA public CASCADE" -c "CREATE SCHEMA public" -f - < backup.sql &&
+docker compose -p yousplit-prod -f docker-compose.prod.yml up -d --build
 ```
 
-- The first line stops the old app and its Cloudflare tunnel. Otherwise entries
+- The first two commands check the production database. If it already contains
+  YouSplit tables, the block stops there and changes nothing, so running it again
+  later cannot delete newer entries.
+- The third command stops the old app and its Cloudflare tunnel. Otherwise entries
   made after the dump are lost, port 8000 is taken, and both tunnels share one
   token.
 - Each command only runs if the previous one succeeded. A failed or empty dump
   never reaches the production database, and a failed import is rolled back.
-- If you changed `POSTGRES_USER` or `POSTGRES_DB` in `.env`, adjust the `psql`
-  line.
+  In both cases, fix the cause and run the block again. If only the last command
+  failed, the data is already imported: repeat just that command.
+- If you already started production, its tables exist even without entries. To
+  import anyway, first run
+  `docker compose -p yousplit-prod -f docker-compose.prod.yml down -v`. This deletes
+  **all** production entries for good.
+- If you changed `POSTGRES_USER` or `POSTGRES_DB` in `.env`, adjust both
+  `psql` lines.
 - The old data stays in the volume of the development setup. Check the result,
   then stop the old database with `docker compose -f docker-compose.yml stop db`
   and delete `backup.sql`, which contains all entries in plain text.
