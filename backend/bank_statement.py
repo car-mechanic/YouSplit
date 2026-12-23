@@ -363,11 +363,27 @@ class _Block:
     # Betrag aus der ersten Zeile (falls dort vorhanden)
     amount_match: re.Match[str] | None = None
     uncertain: bool = False
+    # Index in ``extra`` and amount, if the first line has none
+    extra_amount: tuple[int, re.Match[str]] | None = None
 
-    def has_amount(self) -> bool:
-        return self.amount_match is not None or any(
-            AMOUNT_RE.search(line) for line in self.extra
-        )
+    def find_amount(self) -> re.Match[str] | None:
+        """Amount of the booking. Once found it is final: lines added later were
+        compared with it."""
+        if self.amount_match is None and self.extra_amount is None:
+            self.extra_amount = self._amount_in_extra()
+        return self.extra_amount[1] if self.extra_amount else self.amount_match
+
+    def _amount_in_extra(self) -> tuple[int, re.Match[str]] | None:
+        """First line that is little more than an amount, else the last amount."""
+        result = None
+        for index, line in enumerate(self.extra):
+            found = list(AMOUNT_RE.finditer(line))
+            if not found:
+                continue
+            result = (index, found[-1])
+            if len((line[: found[-1].start()] + line[found[-1].end() :]).strip()) <= 3:
+                break
+        return result
 
 
 def parse_lines(lines: list[str]) -> ParseResult:
@@ -383,6 +399,10 @@ def parse_lines(lines: list[str]) -> ParseResult:
 
     blocks: list[_Block] = []
     current: _Block | None = None
+    # Shows how this statement prints its bookings: the last certain one. An
+    # uncertain block may be purpose text and would misjudge all that follow; it
+    # only stands in until there is a certain one.
+    reference: _Block | None = None
 
     previous = ""
     for index, raw in enumerate(lines):
@@ -445,9 +465,12 @@ def parse_lines(lines: list[str]) -> ParseResult:
             chosen = amounts[-2] if (balance_column and len(amounts) >= 2) else amounts[-1]
 
         uncertain = mentions_balance(rest)
-        # Previous booking, also behind a page break: its date style tells
-        # purpose lines such as "30.07. 17.12 UHR 32,49 EUR" from bookings.
-        reference = blocks[-1] if blocks and blocks[-1].has_amount() else None
+        if (
+            blocks
+            and blocks[-1].find_amount() is not None
+            and (reference is None or not blocks[-1].uncertain)
+        ):
+            reference = blocks[-1]
         if chosen is not None and reference is not None and reference.first_date:
             if looks_like_purpose(
                 rest,
@@ -456,7 +479,15 @@ def parse_lines(lines: list[str]) -> ParseResult:
                 reference.first_text,
                 reference.first_date[2],
             ):
-                if current is reference:
+                booked = reference.find_amount()
+                # Only a repeated amount may join the booking, any other amount
+                # would vanish.
+                if (
+                    current is reference
+                    and not current.uncertain
+                    and booked is not None
+                    and parse_amount(booked)[0] == parse_amount(chosen)[0]
+                ):
                     current.extra.append(line)
                     continue
                 uncertain = True
@@ -504,21 +535,10 @@ def parse_lines(lines: list[str]) -> ParseResult:
             description_parts.append(f"{before} {after}")
         else:
             description_parts.append(block.first_text)
-            # Betrag steht auf einer Folgezeile: erste fast reine Betragszeile,
-            # sonst der letzte Betrag im Block.
-            fallback: tuple[int, re.Match[str]] | None = None
-            for index, extra in enumerate(block.extra):
-                found = list(AMOUNT_RE.finditer(extra))
-                if not found:
-                    continue
-                candidate = found[-1]
-                leftover = (extra[: candidate.start()] + extra[candidate.end():]).strip()
-                if len(leftover) <= 3:
-                    fallback = (index, candidate)
-                    break
-                fallback = (index, candidate)
-            if fallback is not None:
-                index, match = fallback
+            # The amount is on a following line
+            match = block.find_amount()
+            if match is not None and block.extra_amount is not None:
+                index = block.extra_amount[0]
                 extra = block.extra[index]
                 block.extra[index] = extra[: match.start()] + extra[match.end():]
 

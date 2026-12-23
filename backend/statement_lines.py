@@ -98,7 +98,7 @@ def is_dated_balance(text: str) -> bool:
     ("Übertrag auf Blatt 2") makes it a carry-over here.
     """
     return bool(
-        _BALANCE_START_RE.match(text)
+        _matches_alone(_BALANCE_START_RE, text)
         or _matches_alone(_BARE_SALDO_RE, text)
         or (_matches_alone(_CARRY_OVER_RE, text) and _PAGE_WORD_RE.search(text))
     )
@@ -136,11 +136,12 @@ def looks_like_purpose(
     booking_text: str,
     booking_year: str | None,
 ) -> bool:
-    """Is a dated line with an amount purpose text of the previous booking?
+    """May a dated line with an amount be purpose text of the previous booking?
 
-    Card terminals print "30.07. 17.12 UHR 32,49 EUR" below the booking. Proof
-    is a date written unlike the booking dates or a time the booking itself
-    does not start with. A signed amount belongs to the amount column.
+    Card terminals print "30.07. 17.12 UHR 32,49 EUR" below the booking. Signs
+    are a date written unlike the booking dates or a time the booking itself
+    does not start with. Neither is proof: the caller must not drop a line whose
+    amount differs from the booking. A signed amount belongs to the amount column.
     """
     if parse_amount(amount)[1] is not None:
         return False
