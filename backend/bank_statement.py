@@ -33,6 +33,18 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+from statement_lines import (
+    AMOUNT_RE,
+    balance_gap,
+    drop_page_footers,
+    ends_booking,
+    is_dated_balance,
+    is_signed_amount,
+    looks_like_purpose,
+    mentions_balance,
+    parse_amount,
+)
+
 logger = logging.getLogger("yousplit.bankstatement")
 
 CATEGORY_FOOD = "Lebensmittel"
@@ -52,27 +64,6 @@ FOOD_MERCHANTS_FILE = Path(__file__).with_name("food_merchants.txt")
 # Datum am Zeilenanfang: TT.MM. | TT.MM.JJ | TT.MM.JJJJ
 _DATE_RE = re.compile(r"\s*(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})?(?!\d)")
 
-# Deutscher Betrag: 1.234,56 | 12,34 — Vorzeichen DIREKT davor/dahinter oder
-# Soll/Haben-Kennzeichen (S/H, ggf. mit Leerzeichen); optional EUR/€-Suffix.
-_AMOUNT_RE = re.compile(
-    r"(?<![\w.,])"
-    r"(?P<lead>[+-]?)"
-    r"(?P<int>\d{1,3}(?:\.\d{3})+|\d+),(?P<dec>\d{2})(?!\d)"
-    r"(?P<trail>[+-]|\s?[SH](?![A-Za-z0-9]))?"
-    r"(?:\s?(?:EUR|€))?"
-)
-
-# "Übertrag /" with a slash is a booking type (comdirect: "Übertrag /
-# Überweisung"), not a carry-over line, so it must not drop or end a booking.
-_CARRY_OVER = r"(?:ÜBERTRAG|UEBERTRAG)(?!\s*/)"
-# Dated lines with these words are balances/carry-overs, not bookings.
-_BALANCE_RE = re.compile(rf"KONTOSTAND|SALDO|{_CARRY_OVER}", re.IGNORECASE)
-# Undated lines that end a booking (page header/footer, balances). "USt-ID" is
-# the comdirect page footer; without it the footer lands in the description.
-_BLOCK_END_RE = re.compile(
-    rf"KONTOSTAND|SALDO|{_CARRY_OVER}|KONTOAUSZUG|\bSEITE\s*\d|\bUST-ID\b",
-    re.IGNORECASE,
-)
 # Heading of a statement attachment (Volksbank: "Anlage 1" after the closing
 # balance). It is followed by a bare document date that must not open a booking.
 _ATTACHMENT_RE = re.compile(r"^ANLAGE\s+\d+$", re.IGNORECASE)
@@ -104,6 +95,8 @@ class Booking:
     amount: float
     # Vorzeichen war im PDF nicht erkennbar (Betrag ohne +/-/S/H) → Annahme.
     sign_guessed: bool = False
+    # May be a balance or purpose line; kept and reported in the warnings.
+    uncertain: bool = False
 
 
 @dataclass
@@ -292,8 +285,9 @@ def extract_lines(pdf_bytes: bytes) -> list[str]:
                 raise StatementParseError(
                     f"Das PDF hat zu viele Seiten (max. {MAX_PAGES})."
                 )
-            for page in pdf.pages:
-                lines.extend(_page_text(page).splitlines())
+            texts = [_page_text(page).splitlines() for page in pdf.pages]
+            for text in drop_page_footers(pdf.pages, texts):
+                lines.extend(text)
     except StatementParseError:
         raise
     except Exception as exc:  # noqa: BLE001 — pdfplumber/pdfminer werfen vielerlei
@@ -313,19 +307,6 @@ def extract_lines(pdf_bytes: bytes) -> list[str]:
 # ---------------------------------------------------------------------------
 # 2) Zeilen → Buchungen
 # ---------------------------------------------------------------------------
-
-
-def _parse_german_amount(match: re.Match[str]) -> tuple[float, bool | None]:
-    """Betrag + Vorzeichen eines Treffers. Zweiter Wert: True = Ausgabe,
-    False = Einnahme, None = nicht erkennbar."""
-    value = float(match.group("int").replace(".", "") + "." + match.group("dec"))
-    lead = match.group("lead")
-    trail = (match.group("trail") or "").strip()
-    if lead == "-" or trail in ("-", "S"):
-        return value, True
-    if lead == "+" or trail in ("+", "H"):
-        return value, False
-    return value, None
 
 
 def _to_date(day: str, month: str, year: str | None, default_year: int) -> date | None:
@@ -381,6 +362,12 @@ class _Block:
     extra: list[str] = field(default_factory=list)
     # Betrag aus der ersten Zeile (falls dort vorhanden)
     amount_match: re.Match[str] | None = None
+    uncertain: bool = False
+
+    def has_amount(self) -> bool:
+        return self.amount_match is not None or any(
+            AMOUNT_RE.search(line) for line in self.extra
+        )
 
 
 def parse_lines(lines: list[str]) -> ParseResult:
@@ -398,7 +385,7 @@ def parse_lines(lines: list[str]) -> ParseResult:
     current: _Block | None = None
 
     previous = ""
-    for raw in lines:
+    for index, raw in enumerate(lines):
         line = raw.strip()
         if not line:
             continue
@@ -422,7 +409,7 @@ def parse_lines(lines: list[str]) -> ParseResult:
             # Folgezeile: gehoert zur offenen Buchung, ausser sie ist Seitenkopf/-fuss
             if current is None:
                 continue
-            if _BLOCK_END_RE.search(line):
+            if ends_booking(line):
                 current = None
                 continue
             current.extra.append(line)
@@ -437,12 +424,18 @@ def parse_lines(lines: list[str]) -> ParseResult:
             # booking whose text and amount follow on the next line.
             current = None
             continue
-        if _BALANCE_RE.search(rest):
+        if is_dated_balance(rest):
             current = None  # balance/carry-over line, not a booking
             continue
 
-        amounts = list(_AMOUNT_RE.finditer(rest))
-        if not amounts and current is not None and current.amount_match is not None:
+        amounts = list(AMOUNT_RE.finditer(rest))
+        if (
+            not amounts
+            and current is not None
+            and current.amount_match is not None
+            # Older Sparkasse layout: the amount stands alone on the next line
+            and not is_signed_amount(lines[index + 1 : index + 2])
+        ):
             # z. B. ING: zweite Zeile mit Valuta-Datum, aber ohne Betrag → Fortsetzung
             current.extra.append(rest)
             continue
@@ -450,6 +443,30 @@ def parse_lines(lines: list[str]) -> ParseResult:
         chosen: re.Match[str] | None = None
         if amounts:
             chosen = amounts[-2] if (balance_column and len(amounts) >= 2) else amounts[-1]
+
+        uncertain = mentions_balance(rest)
+        # Previous booking, also behind a page break: its date style tells
+        # purpose lines such as "30.07. 17.12 UHR 32,49 EUR" from bookings.
+        reference = blocks[-1] if blocks and blocks[-1].has_amount() else None
+        if chosen is not None and reference is not None and reference.first_date:
+            if looks_like_purpose(
+                rest,
+                chosen,
+                date_match.group(3),
+                reference.first_text,
+                reference.first_date[2],
+            ):
+                if current is reference:
+                    current.extra.append(line)
+                    continue
+                uncertain = True
+            elif (
+                reference.amount_match is not None
+                and chosen.group("currency")
+                and not reference.amount_match.group("currency")
+                and parse_amount(chosen)[1] is None
+            ):
+                uncertain = True
 
         current = _Block(
             first_date=(
@@ -459,6 +476,7 @@ def parse_lines(lines: list[str]) -> ParseResult:
             ),
             first_text=rest,
             amount_match=chosen,
+            uncertain=uncertain,
         )
         blocks.append(current)
 
@@ -470,7 +488,7 @@ def parse_lines(lines: list[str]) -> ParseResult:
     # Minus (Sparkasse: "-45,67"), aber keine explizit markierten Einnahmen
     # ("+"/"H"), dann sind Betraege OHNE Vorzeichen Gutschriften.
     explicit = [
-        _parse_german_amount(b.amount_match)[1]
+        parse_amount(b.amount_match)[1]
         for b in blocks
         if b.amount_match is not None
     ]
@@ -490,7 +508,7 @@ def parse_lines(lines: list[str]) -> ParseResult:
             # sonst der letzte Betrag im Block.
             fallback: tuple[int, re.Match[str]] | None = None
             for index, extra in enumerate(block.extra):
-                found = list(_AMOUNT_RE.finditer(extra))
+                found = list(AMOUNT_RE.finditer(extra))
                 if not found:
                     continue
                 candidate = found[-1]
@@ -510,7 +528,7 @@ def parse_lines(lines: list[str]) -> ParseResult:
 
         description_parts.extend(block.extra)
         description = _normalize(" ".join(description_parts))
-        amount, is_expense = _parse_german_amount(match)
+        amount, is_expense = parse_amount(match)
 
         guessed = False
         if is_expense is None:
@@ -533,6 +551,7 @@ def parse_lines(lines: list[str]) -> ParseResult:
                 description=description,
                 amount=-abs(amount) if is_expense else abs(amount),
                 sign_guessed=guessed,
+                uncertain=block.uncertain,
             )
         )
 
@@ -549,9 +568,31 @@ def parse_lines(lines: list[str]) -> ParseResult:
             "sie wurden als Ausgabe gewertet (außer bei Wörtern wie Gutschrift/"
             "Gehalt). Bitte in der Vorschau prüfen."
         )
+    warnings.extend(_uncertain_warnings(bookings))
+    if bookings and balance_gap(lines, [b.amount for b in bookings]):
+        warnings.append(
+            "Anfangs- und Endsaldo (Kontostand) passen nicht zu den erkannten "
+            "Buchungen. Vermutlich fehlt eine Buchung oder ein Betrag ist falsch. "
+            "Bitte mit dem Auszug vergleichen."
+        )
     if not bookings:
         warnings.append("Es wurden keine Buchungen erkannt.")
     return ParseResult(bookings=bookings, warnings=warnings)
+
+
+def _uncertain_warnings(bookings: list[Booking]) -> list[str]:
+    uncertain = [b for b in bookings if b.uncertain]
+    if not uncertain:
+        return []
+    examples = ", ".join(
+        (f"{b.booking_date:%d.%m.%Y} " if b.booking_date else "")
+        + f"{abs(b.amount):.2f} €".replace(".", ",")
+        for b in uncertain[:3]
+    )
+    return [
+        f"{len(uncertain)} Zeile(n) sind vielleicht keine eigene Buchung, sondern "
+        f"ein Saldo oder Verwendungszweck ({examples}). Bitte in der Vorschau prüfen."
+    ]
 
 
 def _fix_year_wrap(bookings: list[Booking], lines: list[str]) -> None:

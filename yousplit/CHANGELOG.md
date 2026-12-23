@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- Sparkasse statements are read more reliably: card terminal lines ("30.07.
+  17.12 UHR 32,49 EUR") no longer become extra bookings, words like "Saldo" in
+  the purpose no longer cut off the merchant, page footers are left out and
+  "40,00 -" is read as an expense. Built from the documented layout, not yet
+  tested with a real Sparkasse statement.
+- Bank statement import: a dated line that may be a balance or a booking (e.g.
+  "Übertrag") is now kept and reported instead of dropped. For Sparkasse
+  statements a warning appears if the bookings do not add up to the closing
+  balance.
 - Bank statement import: every ticked booking has its own category. It starts
   with the recognized one and can be changed in the preview.
 - Remembered merchants work with every category, not only groceries. Example:
