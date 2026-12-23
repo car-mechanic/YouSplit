@@ -15,10 +15,9 @@ from logging_setup import setup_logging
 # Modul-Logger sofort das einheitliche Format nutzen.
 setup_logging()
 
-import models  # noqa: E402,F401 — registriert die Tabellen bei Base.metadata
 from cors_config import allowed_origins  # noqa: E402
-from database import Base, engine, ensure_schema_updates  # noqa: E402
 from frontend_static import register_frontend  # noqa: E402
+from migrate import run_migrations  # noqa: E402
 from routers import lists, me, members  # noqa: E402
 
 logger = logging.getLogger("yousplit.main")
@@ -26,10 +25,8 @@ logger = logging.getLogger("yousplit.main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    # Legt fehlende Tabellen beim Start an (Alembic kommt spaeter)
-    Base.metadata.create_all(bind=engine)
-    # Neue Spalten an bestehenden Tabellen nachruesten (create_all kann das nicht)
-    ensure_schema_updates()
+    # No try/except: with a failed migration the app must not start
+    run_migrations()
     logger.info("Backend gestartet.")
     yield
 

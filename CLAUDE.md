@@ -11,8 +11,10 @@ Kontoauszug-Import für Lebensmittel, Kassensturz „wer zahlt wem wie viel“.
 
 - **Frontend:** React + TypeScript (Vite, Tailwind, `lucide-react`), `frontend/`
 - **Backend:** FastAPI + SQLAlchemy 2.0 + Pydantic v2, `backend/`
-- **DB:** PostgreSQL. Schema per `create_all`, neue Spalten über
-  `database.ensure_schema_updates()` (kein Alembic).
+- **DB:** PostgreSQL. Schema über Alembic (`backend/migrations/`), läuft beim
+  Start (`migrate.py`). Ändert sich `models.py`, gehört eine neue Revision dazu
+  (Befehl in `migrate.py`), `0001_baseline.py` bleibt unverändert. Tests nutzen
+  SQLite mit `create_all`.
 - **Betrieb:** Docker Compose (Entwicklung: `docker-compose.yml`, Produktion:
   `docker-compose.prod.yml` mit `.env`) oder Home-Assistant-Add-on
   (`Dockerfile.addon`, `yousplit/`), ein Container mit Postgres, Backend und

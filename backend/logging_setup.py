@@ -39,3 +39,5 @@ def setup_logging() -> None:
     # Abfragen nur rauschen.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
+    # Alembic lists every built-in plugin on INFO at import
+    logging.getLogger("alembic.runtime.plugins").setLevel(logging.WARNING)

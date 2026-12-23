@@ -23,7 +23,6 @@ class SharedList(Base):
     # im Tutorial einer neuen Liste festgelegt, damit schon die erste Ausgabe
     # auf alle aufgeteilt wird, statt erst 100 %, dann 50/50, dann Drittel.
     # NULL bei Altlisten = nur die Personen aus den Ausgaben.
-    # Nachtraeglich ergaenzte Spalte → ``database.ensure_schema_updates``.
     members: Mapped[list[str] | None] = mapped_column(
         JSON, nullable=True, default=None
     )

@@ -11,6 +11,9 @@
   the currency when Bulgaria joined the euro; the fixed rate is used now.
 - The API no longer accepts cross-origin requests from `http://localhost:5173`.
   The add-on serves frontend and API from one origin and needs no CORS.
+- Database updates now run through versioned migrations (Alembic). Existing data
+  is taken over automatically on the first start. If an update of the database
+  fails, it is rolled back completely and the add-on does not start.
 
 ## 1.6.2
 - Volksbank statements: the closing note ("Anlage 1") that itemises interest
