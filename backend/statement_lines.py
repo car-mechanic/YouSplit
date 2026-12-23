@@ -17,7 +17,7 @@ AMOUNT_RE = re.compile(
     r"(?P<lead>[+-]?)"
     r"(?P<int>\d{1,3}(?:\.\d{3})+|\d+),(?P<dec>\d{2})(?!\d)"
     r"(?P<trail>[+-]|\s?[SH](?![A-Za-z0-9])"
-    r"|\s[+-](?=\s*(?:EUR|€)?\s*$|\s+\d[\d.]*,\d{2}))?"
+    r"|\s[+-](?=\s*(?:(?:EUR|€)\s*)?$|\s+\d[\d.]*,\d{2}))?"
     r"(?:\s?(?P<currency>EUR|€))?"
 )
 
@@ -53,7 +53,8 @@ _SALDO = r"(?:ANFANGS|END|SCHLUSS|ZWISCHEN|ABSCHLUSS)?SALDO(?:VORTRAG)?"
 _CARRY = r"(?:ÜBERTRAG|UEBERTRAG)(?!\s*/)"
 _PAGE_REF = r"(?:BLATT|SEITE|AUSZUG)\s*(?:NR\.?\s*)?\d+(?:/\d+)?"
 _DATE = r"\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2})?"
-_AMOUNT = r"[+-]?\s?\d[\d.]*,\d{2}\s?(?:[+-]|[SH]\b)?"
+# Bounded: an open-ended digit run makes a search quadratic on long lines.
+_AMOUNT = r"[+-]?\s?\d[\d.]{0,14},\d{2}\s?(?:[+-]|[SH]\b)?"
 # What a balance line may contain besides its key word. Anything else
 # ("Saldo Rechnung 4711") is purpose text. The tokens are removed one by one; a
 # single repeated pattern would backtrack exponentially on crafted uploads.
@@ -78,11 +79,21 @@ _FURNITURE_RE = re.compile(
     r"|\bUST-ID\b"
     r"|^KONTOAUSZUG|\bKONTOAUSZUG(?:\s+(?:NR|VOM|\d+/\d+)|$)"
     r"|^SEITE\s*\d+$|\bSEITE\s*\d+\s*(?:VON|/)\s*\d+|[-–|]\s*SEITE\s*\d+$"
-    r"|\b(?:AUSZUG|IBAN)\b.*\bSEITE\s*\d|\bSEITE\s*\d.*\b(?:AUSZUG|IBAN)\b"
     # Column header repeated on every page
     r"|^(?:DATUM|BUCHUNG(?:STAG)?|VALUTA|WERT)\b.*\b(?:BETRAG|SALDO)\b",
     re.IGNORECASE,
 )
+# A line with both is a page header. Searched separately: one pattern joined by
+# ".*" takes quadratic time on a line that repeats either word.
+_PAGE_NUMBER_RE = re.compile(r"\bSEITE\s*\d", re.IGNORECASE)
+_STATEMENT_WORD_RE = re.compile(r"\b(?:AUSZUG|IBAN)\b", re.IGNORECASE)
+
+
+def _is_furniture(line: str) -> bool:
+    return bool(
+        _FURNITURE_RE.search(line)
+        or (_PAGE_NUMBER_RE.search(line) and _STATEMENT_WORD_RE.search(line))
+    )
 
 
 def _matches_alone(pattern: re.Pattern[str], text: str) -> bool:
@@ -110,7 +121,7 @@ def mentions_balance(text: str) -> bool:
 
 def ends_booking(line: str) -> bool:
     """Undated line that ends a booking: balance or page header/footer."""
-    if _FURNITURE_RE.search(line):
+    if _is_furniture(line):
         return True
     if _BALANCE_START_RE.match(line):
         return True

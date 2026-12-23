@@ -7,6 +7,7 @@ is attached to. All data is made up.
 import os
 import random
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -152,6 +153,26 @@ class NoLossTest(unittest.TestCase):
         result = parse_lines(["02.08.2026 Kontostand Abfrage per SMS -0,10"])
         self.assertEqual([b.amount for b in result.bookings], [-0.10])
         self.assertTrue(result.bookings[0].uncertain)
+
+
+class LongLineTest(unittest.TestCase):
+    def test_crafted_lines_do_not_blow_up(self) -> None:
+        # Uploads are untrusted; quadratic patterns take many seconds here.
+        repeated = (
+            "SEITE 1 ", "IBAN ", "KONTOAUSZUG ", "- SEITE 1 ", "SALDO ", "1", "1,",
+            "1.1.11 ", " ", "5,00 - ", "12.12.12,12 - ", "17.12 ",
+        )  # fmt: skip
+        starts = (
+            "", "Saldo ", "Datum ", "5,00 -", "Kontostand am 31.07.2026, Auszug Nr. 7 ",
+        )  # fmt: skip
+        for start in starts:
+            for unit in repeated:
+                body = start + unit * (40_000 // len(unit)) + "x"
+                begin = time.perf_counter()
+                parse_lines(["01.08.2026 REWE -1,00", body, f"02.08.2026 {body}"])
+                seconds = time.perf_counter() - begin
+                with self.subTest(start=start, unit=unit):
+                    self.assertLess(seconds, 1)
 
 
 if __name__ == "__main__":
