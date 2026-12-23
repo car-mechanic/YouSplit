@@ -147,15 +147,31 @@ Cloudflare-Tunnel muss der Public Hostname auf `http://app:8000` zeigen.
 
 Die Produktionsvariante hat eine eigene, anfangs leere Datenbank. So übernimmst
 du vor dem ersten Start die Daten der Entwicklungsvariante (Bash, nicht
-PowerShell). Das ersetzt alles in der Produktionsdatenbank:
+PowerShell, den Block als Ganzes ausführen). Das ersetzt alles in der
+Produktionsdatenbank:
 
 ```bash
-docker compose -f docker-compose.yml up -d db
-docker compose -f docker-compose.yml exec -T db pg_dump -U yousplit --no-owner --clean --if-exists yousplit > backup.sql
-docker compose -f docker-compose.prod.yml up -d --wait db
-docker compose -f docker-compose.prod.yml exec -T db psql -U yousplit -d yousplit < backup.sql
+docker compose -f docker-compose.yml --profile tunnel stop backend frontend cloudflared &&
+docker compose -f docker-compose.yml up -d --wait db &&
+docker compose -f docker-compose.yml exec -T db pg_dump -U yousplit --no-owner yousplit > backup.sql &&
+grep -q "CREATE TABLE public.shared_lists" backup.sql &&
+docker compose -f docker-compose.prod.yml up -d --wait db &&
+docker compose -f docker-compose.prod.yml exec -T db psql -q -U yousplit -d yousplit -v ON_ERROR_STOP=1 --single-transaction -c "DROP SCHEMA public CASCADE" -c "CREATE SCHEMA public" -f - < backup.sql &&
 docker compose -f docker-compose.prod.yml up -d --build
 ```
+
+- Die erste Zeile stoppt die alte App und ihren Cloudflare-Tunnel. Sonst fehlen
+  Einträge, die nach dem Dump entstehen, Port 8000 ist belegt, und beide Tunnel
+  teilen sich ein Token.
+- Jeder Befehl läuft nur, wenn der vorige geklappt hat. Ein fehlgeschlagener
+  oder leerer Dump erreicht die Produktionsdatenbank nie, ein fehlgeschlagener
+  Import wird zurückgerollt.
+- Hast du `POSTGRES_USER` oder `POSTGRES_DB` in `.env` geändert, passe die
+  `psql`-Zeile an.
+- Die alten Daten bleiben im Volume der Entwicklungsvariante. Prüfe das
+  Ergebnis, stoppe dann die alte Datenbank mit
+  `docker compose -f docker-compose.yml stop db` und lösche `backup.sql`. Die
+  Datei enthält alle Einträge im Klartext.
 
 ## Technik
 
