@@ -1,17 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, DragEvent } from "react";
 import {
   AlertTriangle,
-  BookmarkPlus,
   CheckCircle2,
-  ChevronDown,
   FileText,
   Landmark,
   Loader2,
-  ShoppingBasket,
-  Store,
-  Trash2,
-  UploadCloud,
   X,
 } from "lucide-react";
 import {
@@ -30,38 +23,57 @@ import type {
   Expense,
 } from "../api";
 import {
+  bankCategoryId,
+  bookingTitle,
   canRememberMerchant,
   importCategoryOptions,
   rememberCategory,
   rowCategory,
 } from "../bankCategories";
 import {
+  canSelectAll,
+  groupExpenses,
+  isAllSelected,
+  selectAll,
+  sumCents,
+} from "../bankGroups";
+import type { BankGroup } from "../bankGroups";
+import {
+  categoryLabel,
   RULE_CATEGORY_FOOD,
   RULE_CATEGORY_IGNORE,
-  ruleCategoryLabel,
+  UNCATEGORIZED,
 } from "../categories";
 import {
   applyClassifications,
   isKeywordValid,
-  RULES_VISIBILITY_HINT,
   suggestKeyword,
 } from "../merchantRules";
-import { formatDate, formatEuro } from "../format";
+import { formatEuro } from "../format";
 import { collectParticipants } from "../participants";
 import { initialPayer, payerStorageKey } from "../payerStorage";
+import BankBookingGroup from "./BankBookingGroup";
+import BankBookingRow from "./BankBookingRow";
 import BankRowCategory from "./BankRowCategory";
+import RememberedMerchants from "./RememberedMerchants";
 import RememberMerchantForm from "./RememberMerchantForm";
 import type { RememberDraft } from "./RememberMerchantForm";
+import StatementDropzone from "./StatementDropzone";
 
 // Sentinel-Wert des Dropdowns für "Neue Person hinzufügen …"
 const NEW_PAYER = "__new__";
 
+const INITIAL_OPEN_GROUPS: ReadonlySet<string> = new Set([RULE_CATEGORY_FOOD]);
+
 const inputClass =
   "w-full rounded-xl border border-gray-300 px-4 py-3 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30";
 
-// Buchungsarten, die als Titel nichts sagen – werden vorne abgeschnitten.
-const BOOKING_TYPE_PREFIX =
-  /^(basis-?lastschrift|lastschrift|kartenzahlung|girocard|debitkarte|visa|mastercard|überweisung|ueberweisung|dauerauftrag|sepa)\s+/i;
+/** MIME type or extension: mobile browsers do not set the type reliably. */
+function isPdf(file: File): boolean {
+  return (
+    file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
+  );
+}
 
 interface BankStatementViewProps {
   listId: string;
@@ -77,26 +89,13 @@ interface BankStatementViewProps {
 
 type Stage = "idle" | "parsing" | "preview" | "importing" | "done";
 
-/** Ausgaben-Titel einer Buchung: Händlername (Treffer) oder gekürzter Text. */
-function titleOf(transaction: BankTransaction): string {
-  if (transaction.label) return transaction.label;
-  const cleaned = transaction.description.replace(BOOKING_TYPE_PREFIX, "");
-  return (cleaned || transaction.description).slice(0, 60);
-}
-
-/** Cent-genau summieren (Fließkomma-Drift vermeiden). */
-function sumCents(values: number[]): number {
-  return values.reduce((sum, value) => sum + Math.round(value * 100), 0) / 100;
-}
-
 /**
- * Kontoauszug-Import (Epic 4.0 #3): PDF hochladen → Vorschau der erkannten
- * Lebensmittel-Buchungen → bestätigte Buchungen werden einzeln als Ausgaben
- * angelegt (fair aufgeteilt, Backend: `bank-statement/import`).
+ * Bank statement import: upload a PDF, check the bookings grouped by category,
+ * then create an expense for every ticked one (split fairly, backend:
+ * `bank-statement/import`).
  *
- * Die Erkennung ist generisch (kein bankspezifisches Layout) – deshalb gibt es
- * immer die Vorschau: Treffer lassen sich abwählen, übersehene Buchungen unter
- * „Weitere Ausgaben“ nachträglich anhaken.
+ * The recognition is generic (no bank specific layout), so there is always a
+ * preview: hits can be unticked and missed bookings ticked by hand.
  */
 function BankStatementView({
   listId,
@@ -105,8 +104,6 @@ function BankStatementView({
   linkedPayer,
   onImported,
 }: BankStatementViewProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [dragActive, setDragActive] = useState(false);
   const [stage, setStage] = useState<Stage>("idle");
   const [fileName, setFileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +117,8 @@ function BankStatementView({
   // only applies its answer if it is still the latest, so a slow response
   // never lands on another statement or overwrites a newer one.
   const refreshSeq = useRef(0);
-  const [showOthers, setShowOthers] = useState(false);
+  const [openGroups, setOpenGroups] =
+    useState<ReadonlySet<string>>(INITIAL_OPEN_GROUPS);
   const [result, setResult] = useState<{
     created: number;
     total: number;
@@ -128,7 +126,6 @@ function BankStatementView({
 
   // Remembered merchants of the list (server side, shared by all devices).
   const [rules, setRules] = useState<CategoryRule[]>([]);
-  const [showRules, setShowRules] = useState(false);
   const [rulesError, setRulesError] = useState<string | null>(null);
   const [remember, setRemember] = useState<RememberDraft | null>(null);
   const [rememberBusy, setRememberBusy] = useState(false);
@@ -177,34 +174,24 @@ function BankStatementView({
     return options;
   }, [knownPersons, payerName, addingNewPayer]);
 
-  // Nur Ausgaben (negativ) sind relevant; Einnahmen werden nur gezählt.
-  const { foodRows, otherRows, incomeCount } = useMemo(() => {
-    const all = preview?.transactions ?? [];
-    return {
-      foodRows: all.filter((t) => t.amount < 0 && t.is_food),
-      otherRows: all.filter((t) => t.amount < 0 && !t.is_food),
-      incomeCount: all.filter((t) => t.amount >= 0).length,
-    };
-  }, [preview]);
-
-  const selectedRows = useMemo(
-    () => [...foodRows, ...otherRows].filter((t) => selected.has(t.index)),
-    [foodRows, otherRows, selected],
-  );
   const categories = useMemo(
     () => importCategoryOptions(expenses, categoryOverrides),
     [expenses, categoryOverrides],
   );
+  // Only expenses (negative) can be imported; income is just counted.
+  const groups = useMemo(
+    () =>
+      groupExpenses(preview?.transactions ?? [], categoryOverrides, categories),
+    [preview, categoryOverrides, categories],
+  );
+  const incomeCount = (preview?.transactions ?? []).filter(
+    (t) => t.amount >= 0,
+  ).length;
+  const selectedRows = useMemo(
+    () => groups.flatMap((g) => g.rows).filter((t) => selected.has(t.index)),
+    [groups, selected],
+  );
   const selectedTotal = sumCents(selectedRows.map((t) => Math.abs(t.amount)));
-
-  // Nur PDFs akzeptieren – über MIME-Typ ODER Dateiendung (mobile Browser setzen
-  // den Typ nicht immer zuverlässig).
-  function isPdf(file: File): boolean {
-    return (
-      file.type === "application/pdf" ||
-      file.name.toLowerCase().endsWith(".pdf")
-    );
-  }
 
   async function handleFile(file: File) {
     if (!isPdf(file)) {
@@ -227,7 +214,7 @@ function BankStatementView({
             .map((t) => t.index),
         ),
       );
-      setShowOthers(false);
+      setOpenGroups(INITIAL_OPEN_GROUPS);
       setStage("preview");
     } catch (err) {
       setError(
@@ -265,15 +252,29 @@ function BankStatementView({
     setCategoryOverrides((current) => new Map(current).set(index, category));
   }
 
-  function setAllFood(checked: boolean) {
-    setSelected((current) => {
+  function showGroup(category: string) {
+    setOpenGroups((current) => new Set(current).add(category));
+  }
+
+  function toggleGroup(category: string) {
+    setOpenGroups((current) => {
       const next = new Set(current);
-      for (const row of foodRows) {
-        if (checked) next.add(row.index);
-        else next.delete(row.index);
-      }
+      if (!next.delete(category)) next.add(category);
       return next;
     });
+  }
+
+  /**
+   * The row jumps to the group of its new category. Open that group and focus
+   * the dropdown there again, otherwise the row (and the keyboard focus) would
+   * vanish into a collapsed group.
+   */
+  function moveRow(index: number, category: string) {
+    chooseCategory(index, category);
+    showGroup(category);
+    requestAnimationFrame(() =>
+      document.getElementById(bankCategoryId(index))?.focus(),
+    );
   }
 
   // ---------- Remembered merchants ----------
@@ -366,8 +367,7 @@ function BankStatementView({
       // even if the edited keyword does not match it.
       chooseCategory(remember.index, saved.category);
       keep.add(remember.index);
-      // A former food row moves to the collapsed section; keep it visible.
-      if (saved.category !== RULE_CATEGORY_FOOD) setShowOthers(true);
+      showGroup(saved.category);
     }
     try {
       await refreshPreview(keep);
@@ -423,7 +423,7 @@ function BankStatementView({
       const response = await importBankStatement(listId, {
         payer_name: payer,
         items: selectedRows.map((t) => ({
-          title: titleOf(t),
+          title: bookingTitle(t),
           amount: Math.abs(t.amount),
           booking_date: t.booking_date,
           category: rowCategory(t, categoryOverrides),
@@ -443,33 +443,7 @@ function BankStatementView({
     }
   }
 
-  // ---------- Datei-Auswahl (Dropzone) ----------
-
-  function handleInputChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    // Input leeren, damit dieselbe Datei direkt nochmal gewählt werden kann.
-    event.target.value = "";
-    if (file) void handleFile(file);
-  }
-
-  function handleDrop(event: DragEvent<HTMLButtonElement>) {
-    event.preventDefault();
-    setDragActive(false);
-    const file = event.dataTransfer.files?.[0];
-    if (file) void handleFile(file);
-  }
-
-  function handleDragOver(event: DragEvent<HTMLButtonElement>) {
-    event.preventDefault();
-    setDragActive(true);
-  }
-
-  function handleDragLeave(event: DragEvent<HTMLButtonElement>) {
-    event.preventDefault();
-    setDragActive(false);
-  }
-
-  // ---------- Darstellung einer Buchungszeile ----------
+  // ---------- Bookings of the preview ----------
 
   function renderRow(transaction: BankTransaction) {
     const checked = selected.has(transaction.index);
@@ -477,148 +451,93 @@ function BankStatementView({
       stage === "preview" &&
       canRememberMerchant(transaction, checked, categoryOverrides);
     const draft = remember?.index === transaction.index ? remember : null;
+    const title = bookingTitle(transaction);
     return (
-      <li key={transaction.index}>
-        <label
-          className={`flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-3 transition ${
-            checked
-              ? "border-emerald-200 bg-emerald-50/60"
-              : "border-gray-100 bg-white hover:bg-gray-50"
-          }`}
-        >
-          <input
-            type="checkbox"
-            checked={checked}
-            onChange={() => toggle(transaction.index)}
-            className="mt-1 h-4 w-4 shrink-0 accent-emerald-600"
-          />
-          <span className="min-w-0 flex-1">
-            <span className="flex items-baseline justify-between gap-3">
-              <span className="truncate text-sm font-semibold text-gray-900">
-                {titleOf(transaction)}
-              </span>
-              <span className="shrink-0 text-sm font-semibold tabular-nums text-gray-900">
-                {formatEuro(Math.abs(transaction.amount))}
-              </span>
-            </span>
-            <span className="mt-0.5 line-clamp-2 text-xs text-gray-500">
-              {transaction.booking_date
-                ? `${formatDate(transaction.booking_date)} · `
-                : ""}
-              {transaction.description}
-            </span>
-            {transaction.duplicate && (
-              <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
-                Gleicher Betrag am selben Tag existiert schon
-              </span>
-            )}
-          </span>
-        </label>
-        {checked && (
-          <BankRowCategory
-            index={transaction.index}
-            title={titleOf(transaction)}
-            value={rowCategory(transaction, categoryOverrides)}
-            options={categories}
-            onChange={(category) => chooseCategory(transaction.index, category)}
-          />
-        )}
-        {canRemember && !draft && (
-          <button
-            type="button"
-            onClick={() => openRemember(transaction)}
-            className="ml-10 mt-1 inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
-          >
-            <BookmarkPlus className="h-3.5 w-3.5" />
-            Händler merken
-          </button>
-        )}
-        {draft && (
-          <RememberMerchantForm
-            draft={draft}
-            categories={categories}
-            busy={rememberBusy}
-            error={rememberError}
-            onChange={setRemember}
-            onSave={() => void handleRememberSave()}
-            onCancel={() => {
-              setRemember(null);
-              setRememberError(null);
-            }}
-          />
-        )}
-      </li>
+      <BankBookingRow
+        key={transaction.index}
+        transaction={transaction}
+        title={title}
+        checked={checked}
+        onToggle={() => toggle(transaction.index)}
+        onRemember={
+          canRemember && !draft ? () => openRemember(transaction) : undefined
+        }
+        category={
+          checked && (
+            <BankRowCategory
+              index={transaction.index}
+              title={title}
+              value={rowCategory(transaction, categoryOverrides)}
+              options={categories}
+              onChange={(category) => moveRow(transaction.index, category)}
+            />
+          )
+        }
+        rememberForm={draft && renderRememberForm(draft)}
+      />
     );
   }
 
-  function renderRules() {
+  function renderRememberForm(draft: RememberDraft) {
     return (
-      <div className="mt-5">
-        <button
-          type="button"
-          onClick={() => setShowRules((open) => !open)}
-          className="flex w-full items-center justify-between rounded-xl border border-gray-200 px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
-        >
-          <span className="flex items-center gap-2">
-            <Store className="h-4 w-4 text-gray-400" />
-            Gemerkte Händler ({rules.length})
-          </span>
-          <ChevronDown
-            className={`h-4 w-4 text-gray-400 transition ${
-              showRules ? "rotate-180" : ""
-            }`}
-          />
-        </button>
-        {showRules && (
-          <p className="mt-2 text-xs text-gray-500">{RULES_VISIBILITY_HINT}</p>
-        )}
-        {showRules &&
-          (rules.length === 0 ? (
-            <p className="mt-2 rounded-xl bg-gray-50 px-4 py-3 text-xs text-gray-500">
-              Noch keine Händler gemerkt. In der Vorschau kannst du bei
-              unerkannten oder falsch erkannten Buchungen „Händler merken“
-              wählen.
-            </p>
-          ) : (
-            <ul className="mt-2 space-y-1">
-              {rules.map((rule) => (
-                <li
-                  key={rule.id}
-                  className="flex items-center gap-3 rounded-xl border border-gray-100 px-3 py-2"
-                >
-                  <span className="min-w-0 flex-1 truncate text-sm text-gray-900">
-                    {rule.recipient_keyword}
-                  </span>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
-                      rule.category === RULE_CATEGORY_FOOD
-                        ? "bg-emerald-100 text-emerald-700"
-                        : "bg-gray-100 text-gray-600"
-                    }`}
-                  >
-                    {ruleCategoryLabel(rule.category)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleRuleDelete(rule)}
-                    disabled={stage === "importing"}
-                    aria-label={`„${rule.recipient_keyword}“ vergessen`}
-                    title="Vergessen"
-                    className="shrink-0 rounded-lg p-1 text-gray-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ))}
-        {rulesError && <p className="mt-2 text-xs text-red-600">{rulesError}</p>}
-      </div>
+      <RememberMerchantForm
+        draft={draft}
+        categories={categories}
+        busy={rememberBusy}
+        error={rememberError}
+        onChange={setRemember}
+        onSave={() => void handleRememberSave()}
+        onCancel={() => {
+          setRemember(null);
+          setRememberError(null);
+        }}
+      />
     );
   }
 
-  const allFoodSelected =
-    foodRows.length > 0 && foodRows.every((t) => selected.has(t.index));
+  function renderGroup({ category, rows, total }: BankGroup) {
+    return (
+      <BankBookingGroup
+        key={category}
+        title={categoryLabel(category)}
+        count={rows.length}
+        total={total}
+        selectedCount={rows.filter((t) => selected.has(t.index)).length}
+        open={openGroups.has(category)}
+        onToggleOpen={() => toggleGroup(category)}
+        allSelected={isAllSelected(rows, selected)}
+        onSelectAll={
+          canSelectAll(rows)
+            ? (checked) =>
+                setSelected((current) => selectAll(rows, current, checked))
+            : undefined
+        }
+      >
+        {rows.length === 0 && (
+          <li className="rounded-xl bg-gray-50 px-4 py-4 text-sm text-gray-500">
+            Keine Lebensmitteleinkäufe erkannt. In den anderen Gruppen kannst du
+            Buchungen von Hand auswählen.
+          </li>
+        )}
+        {category === UNCATEGORIZED && (
+          <li className="text-xs text-gray-500">
+            Angehakte Buchungen starten mit der Kategorie „{RULE_CATEGORY_FOOD}“.
+            Prüfe sie vor dem Import.
+          </li>
+        )}
+        {rows.map(renderRow)}
+      </BankBookingGroup>
+    );
+  }
+
+  const merchantRules = (
+    <RememberedMerchants
+      rules={rules}
+      error={rulesError}
+      disabled={stage === "importing"}
+      onDelete={(rule) => void handleRuleDelete(rule)}
+    />
+  );
 
   return (
     <div className="mt-6 rounded-xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6">
@@ -649,38 +568,10 @@ function BankStatementView({
               )}
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              onDrop={handleDrop}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              className={`flex w-full flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-4 py-10 text-center transition ${
-                dragActive
-                  ? "border-emerald-500 bg-emerald-50"
-                  : "border-gray-300 bg-gray-50 hover:border-emerald-400 hover:bg-emerald-50/50"
-              }`}
-            >
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                <UploadCloud className="h-6 w-6" />
-              </span>
-              <span className="text-sm font-semibold text-gray-700">
-                PDF hierher ziehen oder klicken zum Auswählen
-              </span>
-              <span className="text-xs text-gray-400">
-                Nur PDF-Dateien (.pdf)
-              </span>
-            </button>
+            <StatementDropzone onFile={(file) => void handleFile(file)} />
           )}
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/pdf,.pdf"
-            className="hidden"
-            onChange={handleInputChange}
-          />
-          {renderRules()}
+          {merchantRules}
         </>
       )}
 
@@ -712,56 +603,11 @@ function BankStatementView({
             </div>
           )}
 
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-              <ShoppingBasket className="h-4 w-4 text-emerald-600" />
-              Erkannte Lebensmittel ({foodRows.length})
-            </h3>
-            {foodRows.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setAllFood(!allFoodSelected)}
-                className="text-xs font-medium text-emerald-700 hover:underline"
-              >
-                {allFoodSelected ? "Keine auswählen" : "Alle auswählen"}
-              </button>
-            )}
-          </div>
-
-          {foodRows.length === 0 ? (
-            <p className="rounded-xl bg-gray-50 px-4 py-4 text-sm text-gray-500">
-              Keine Lebensmitteleinkäufe erkannt. Unter „Weitere Ausgaben“
-              kannst du Buchungen von Hand auswählen.
-            </p>
-          ) : (
-            <ul className="space-y-2">{foodRows.map(renderRow)}</ul>
-          )}
-
-          {otherRows.length > 0 && (
-            <div className="mt-4">
-              <button
-                type="button"
-                onClick={() => setShowOthers((open) => !open)}
-                className="flex w-full items-center justify-between rounded-xl border border-gray-200 px-4 py-3 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
-              >
-                <span>Weitere Ausgaben ({otherRows.length})</span>
-                <ChevronDown
-                  className={`h-4 w-4 text-gray-400 transition ${
-                    showOthers ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-              {showOthers && (
-                <>
-                  <p className="mt-2 text-xs text-gray-400">
-                    Hake an, was in die Liste soll, und prüfe die Kategorie
-                    jeder Buchung.
-                  </p>
-                  <ul className="mt-2 space-y-2">{otherRows.map(renderRow)}</ul>
-                </>
-              )}
-            </div>
-          )}
+          <p className="text-xs text-gray-500">
+            Hake an, was in die Liste soll, und prüfe die Kategorie jeder
+            Buchung.
+          </p>
+          {groups.map(renderGroup)}
 
           {incomeCount > 0 && (
             <p className="mt-3 text-xs text-gray-400">
@@ -771,7 +617,7 @@ function BankStatementView({
             </p>
           )}
 
-          {renderRules()}
+          {merchantRules}
 
           {/* Zahler: die Ausgaben werden fair auf alle Personen der Liste geteilt */}
           <div className="mt-5">

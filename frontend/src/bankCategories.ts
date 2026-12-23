@@ -78,3 +78,19 @@ export function rememberCategory(
     rowCategory(transaction, overrides)
   );
 }
+
+// Booking types say nothing as a title, so they are cut off at the start.
+const BOOKING_TYPE_PREFIX =
+  /^(basis-?lastschrift|lastschrift|kartenzahlung|girocard|debitkarte|visa|mastercard|überweisung|ueberweisung|dauerauftrag|sepa)\s+/i;
+
+/** Expense title of a booking: recognized merchant or shortened text. */
+export function bookingTitle(transaction: BankTransaction): string {
+  if (transaction.label) return transaction.label;
+  const cleaned = transaction.description.replace(BOOKING_TYPE_PREFIX, "");
+  return (cleaned || transaction.description).slice(0, 60);
+}
+
+/** DOM id of a row's category dropdown (the view refocuses it after a move). */
+export function bankCategoryId(index: number): string {
+  return `bank-category-${index}`;
+}

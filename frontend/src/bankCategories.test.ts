@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  bookingTitle,
   canRememberMerchant,
   importCategoryOptions,
   rememberCategory,
@@ -66,5 +67,15 @@ describe("remembering a merchant", () => {
     const transaction = makeBankTransaction(fields);
     expect(canRememberMerchant(transaction, checked, overrides)).toBe(offered);
     expect(rememberCategory(transaction, checked, overrides)).toBe(category);
+  });
+});
+
+describe("bookingTitle", () => {
+  it.each([
+    [{ label: "Rewe", description: "Lastschrift REWE" }, "Rewe"],
+    [{ description: "Lastschrift Kino Musterstadt" }, "Kino Musterstadt"],
+    [{ description: "x".repeat(80) }, "x".repeat(60)],
+  ])("turns %j into a title", (fields, expected) => {
+    expect(bookingTitle(makeBankTransaction(fields))).toBe(expected);
   });
 });

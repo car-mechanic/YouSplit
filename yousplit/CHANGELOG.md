@@ -5,6 +5,9 @@
   with the recognized one and can be changed in the preview.
 - Remembered merchants work with every category, not only groceries. Example:
   "Stadtwerke" as "Haushalt". Only groceries are ticked automatically.
+- The import preview groups expenses by category, each with count, sum and
+  "Alle auswählen". Groceries come first and are expanded, possible duplicates
+  are never ticked by "Alle auswählen".
 - Merchant keywords no longer appear in the log. The import view now says that
   everyone with the list link can see remembered merchants.
 - Home Assistant: "Meine Listen" only shows lists you created and lists you are

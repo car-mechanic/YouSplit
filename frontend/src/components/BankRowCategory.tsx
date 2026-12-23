@@ -1,3 +1,4 @@
+import { bankCategoryId } from "../bankCategories";
 import CategorySelect from "./CategorySelect";
 
 interface BankRowCategoryProps {
@@ -17,7 +18,7 @@ function BankRowCategory({
   options,
   onChange,
 }: BankRowCategoryProps) {
-  const id = `bank-category-${index}`;
+  const id = bankCategoryId(index);
   return (
     <div className="mt-2 sm:ml-7">
       <label
