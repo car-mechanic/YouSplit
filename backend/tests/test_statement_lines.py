@@ -240,6 +240,27 @@ class BalanceCheckTest(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("Kontostand", warnings[0])
 
+    def test_sign_of_the_balance_survives_a_space(self) -> None:
+        booking = "02.08.2026 Lastschrift -20,00"
+        for opening, closing in (
+            ("- 100,00", "- 120,00"),
+            ("-100,00", "-120,00"),
+            ("100,00 -", "120,00 -"),
+            ("100,00 S", "120,00 S"),
+            ("+ 100,00", "+ 80,00"),
+        ):
+            with self.subTest(opening=opening):
+                lines = [
+                    f"Kontostand am 31.07.2026, Auszug Nr. 7 {opening}",
+                    booking,
+                    f"Kontostand am 31.08.2026 um 20:04 Uhr {closing}",
+                ]
+                self.assertEqual(parse_lines(lines).warnings, [])
+                self.assertEqual(len(parse_lines([lines[0], *lines[2:]]).warnings), 1)
+                self.assertEqual(
+                    len(parse_lines([*lines[:2], booking, lines[2]]).warnings), 1
+                )
+
     def test_no_check_without_exactly_one_balance_pair(self) -> None:
         for lines in (
             [self.BOOKINGS[0], self.CLOSING],

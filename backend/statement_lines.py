@@ -177,7 +177,12 @@ def _balances(lines: list[str], pattern: re.Pattern[str]) -> list[float]:
     values = []
     for line in lines:
         match = pattern.match(line.strip())
-        amount = AMOUNT_RE.search(match.group("amount")) if match else None
+        # Without spaces: AMOUNT_RE does not see the sign in "- 100,00".
+        amount = (
+            AMOUNT_RE.search(re.sub(r"\s", "", match.group("amount")))
+            if match
+            else None
+        )
         if amount is not None:
             value, negative = parse_amount(amount)
             values.append(-value if negative else value)
