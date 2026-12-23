@@ -31,3 +31,6 @@ backend;C/
 
 # --- Portable local runtimes (e.g. Node for tests without Docker) ---
 .tools/
+
+# --- Database dump from the migration steps in the README (personal data) ---
+/backup.sql
