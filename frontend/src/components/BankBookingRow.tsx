@@ -6,11 +6,12 @@ import { formatDate, formatEuro } from "../format";
 interface BankBookingRowProps {
   transaction: BankTransaction;
   title: string;
-  checked: boolean;
-  onToggle: () => void;
+  checked?: boolean;
+  /** Missing for income: it is shown but cannot be imported. */
+  onToggle?: () => void;
   /** Missing if there is nothing to remember or the form is already open. */
   onRemember?: () => void;
-  /** Category dropdown of a ticked booking. */
+  /** Category dropdown of a ticked booking, plain name for income. */
   category: ReactNode;
   /** Open "Händler merken" form. */
   rememberForm: ReactNode;
@@ -20,27 +21,32 @@ interface BankBookingRowProps {
 function BankBookingRow({
   transaction,
   title,
-  checked,
+  checked = false,
   onToggle,
   onRemember,
   category,
   rememberForm,
 }: BankBookingRowProps) {
+  const Container = onToggle ? "label" : "div";
   return (
     <li>
-      <label
-        className={`flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-3 transition ${
+      <Container
+        className={`flex items-start gap-3 rounded-xl border px-3 py-3 transition ${
+          onToggle ? "cursor-pointer" : ""
+        } ${
           checked
             ? "border-emerald-200 bg-emerald-50/60"
-            : "border-gray-100 bg-white hover:bg-gray-50"
+            : `border-gray-100 bg-white ${onToggle ? "hover:bg-gray-50" : ""}`
         }`}
       >
-        <input
-          type="checkbox"
-          checked={checked}
-          onChange={onToggle}
-          className="mt-1 h-4 w-4 shrink-0 accent-emerald-600"
-        />
+        {onToggle && (
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={onToggle}
+            className="mt-1 h-4 w-4 shrink-0 accent-emerald-600"
+          />
+        )}
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-3">
             <span className="truncate text-sm font-semibold text-gray-900">
@@ -57,12 +63,17 @@ function BankBookingRow({
             {transaction.description}
           </span>
           {transaction.duplicate && (
-            <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
+            <span className="mr-1 mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
               Gleicher Betrag am selben Tag existiert schon
             </span>
           )}
+          {transaction.sign_guessed && (
+            <span className="mr-1 mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
+              Vorzeichen geschätzt
+            </span>
+          )}
         </span>
-      </label>
+      </Container>
       {category}
       {onRemember && (
         <button

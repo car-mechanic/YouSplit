@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import event  # noqa: E402
 
 import models  # noqa: E402
 from bank_statement import Booking, ParseResult  # noqa: E402
@@ -138,9 +139,10 @@ class CategoryRulesApiTest(unittest.TestCase):
 
     # ---------- effect on the import ----------
 
-    def parse(self) -> list[dict]:
+    def parse(self, bookings: list[Booking] | None = None) -> list[dict]:
         result = ParseResult(
-            bookings=[
+            bookings=bookings
+            or [
                 Booking(date(2026, 3, 12), OWNER_TEXT, -23.4),
                 Booking(date(2026, 3, 13), "Lastschrift REWE Markt GmbH", -10.0),
             ]
@@ -190,6 +192,51 @@ class CategoryRulesApiTest(unittest.TestCase):
         for result in (self.parse()[0], classified.json()["results"][0]):
             self.assertEqual(result["category"], "Haushalt")
             self.assertFalse(result["is_food"])
+
+    def test_income_is_categorized_by_user_rules_only(self) -> None:
+        texts = [
+            "Gutschrift REWE Markt GmbH",
+            "Gutschrift Hans Meier e.K. EDEKA Markt",
+            "Ueberweisung Muster GmbH Lohn",
+        ]
+        bookings = [Booking(date(2026, 3, 12), text, 5.0) for text in texts]
+        url = f"/api/lists/{self.list_id}/bank-statement/classify"
+
+        def categories() -> list[str | None]:
+            parsed = self.parse(bookings)
+            body = {"descriptions": texts, "income": True}
+            classified = self.client.post(url, json=body).json()["results"]
+            for results in (parsed, classified):
+                self.assertFalse(any(r["is_food"] for r in results))
+            self.assertEqual(
+                [r["category"] for r in parsed], [r["category"] for r in classified]
+            )
+            return [r["category"] for r in parsed]
+
+        self.assertEqual(categories(), [None, None, None])
+        self.save("Muster GmbH", "Gehalt")
+        self.save("REWE")
+        self.assertEqual(categories(), ["Lebensmittel", None, "Gehalt"])
+
+    def test_parse_and_classify_write_nothing(self) -> None:
+        self.save("Hans Meier")
+        statements: list[str] = []
+
+        def record(_conn, _cursor, statement, *_args) -> None:
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", record)
+        self.addCleanup(event.remove, engine, "before_cursor_execute", record)
+        self.parse()
+        for income in (False, True):
+            response = self.client.post(
+                f"/api/lists/{self.list_id}/bank-statement/classify",
+                json={"descriptions": [OWNER_TEXT], "income": income},
+            )
+            self.assertEqual(response.status_code, 200)
+        self.assertTrue(statements)
+        for statement in statements:
+            self.assertTrue(statement.lstrip().upper().startswith("SELECT"), statement)
 
     def test_classify_endpoint_limits_batch_and_text_length(self) -> None:
         url = f"/api/lists/{self.list_id}/bank-statement/classify"

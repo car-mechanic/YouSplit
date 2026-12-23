@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addExpense, ApiError, DuplicateError, deleteExpense, withReason } from "./api";
+import {
+  addExpense,
+  ApiError,
+  classifyBankBookings,
+  deleteExpense,
+  DuplicateError,
+  parseBankStatement,
+  withReason,
+} from "./api";
 
 function mockFetch(status: number, body: string) {
   vi.stubGlobal(
@@ -57,5 +65,23 @@ describe("withReason", () => {
     expect(withReason("Nicht gespeichert", new TypeError("Failed to fetch"))).toBe(
       "Nicht gespeichert.",
     );
+  });
+});
+
+describe("bank statement preview", () => {
+  it("parses and classifies without touching localStorage", async () => {
+    const storage = { getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() };
+    vi.stubGlobal("localStorage", storage);
+    mockFetch(200, JSON.stringify({ transactions: [], warnings: [], results: [] }));
+    await parseBankStatement("list", new File(["%PDF"], "a.pdf"));
+    await classifyBankBookings("list", ["Lohn"], true);
+    for (const method of Object.values(storage)) {
+      expect(method).not.toHaveBeenCalled();
+    }
+    const body = vi.mocked(fetch).mock.calls[1][1]?.body;
+    expect(JSON.parse(String(body))).toEqual({
+      descriptions: ["Lohn"],
+      income: true,
+    });
   });
 });

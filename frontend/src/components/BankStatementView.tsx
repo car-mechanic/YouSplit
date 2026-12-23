@@ -27,6 +27,7 @@ import {
   bookingTitle,
   canRememberMerchant,
   importCategoryOptions,
+  incomeCategory,
   rememberCategory,
   rowCategory,
 } from "../bankCategories";
@@ -36,12 +37,14 @@ import {
   isAllSelected,
   selectAll,
   sumCents,
+  summarize,
 } from "../bankGroups";
 import type { BankGroup } from "../bankGroups";
 import {
   categoryLabel,
   RULE_CATEGORY_FOOD,
   RULE_CATEGORY_IGNORE,
+  SALARY_CATEGORY,
   UNCATEGORIZED,
 } from "../categories";
 import {
@@ -55,6 +58,7 @@ import { initialPayer, payerStorageKey } from "../payerStorage";
 import BankBookingGroup from "./BankBookingGroup";
 import BankBookingRow from "./BankBookingRow";
 import BankRowCategory from "./BankRowCategory";
+import BankSummaryCard from "./BankSummaryCard";
 import RememberedMerchants from "./RememberedMerchants";
 import RememberMerchantForm from "./RememberMerchantForm";
 import type { RememberDraft } from "./RememberMerchantForm";
@@ -63,6 +67,8 @@ import StatementDropzone from "./StatementDropzone";
 // Sentinel-Wert des Dropdowns für "Neue Person hinzufügen …"
 const NEW_PAYER = "__new__";
 
+// Key of the income group; the NUL keeps it apart from any typed category.
+const INCOME_GROUP = "\0income";
 const INITIAL_OPEN_GROUPS: ReadonlySet<string> = new Set([RULE_CATEGORY_FOOD]);
 
 const inputClass =
@@ -178,15 +184,17 @@ function BankStatementView({
     () => importCategoryOptions(expenses, categoryOverrides),
     [expenses, categoryOverrides],
   );
-  // Only expenses (negative) can be imported; income is just counted.
+  // Only expenses (negative) can be imported; income is just shown.
   const groups = useMemo(
     () =>
       groupExpenses(preview?.transactions ?? [], categoryOverrides, categories),
     [preview, categoryOverrides, categories],
   );
-  const incomeCount = (preview?.transactions ?? []).filter(
-    (t) => t.amount >= 0,
-  ).length;
+  const summary = useMemo(
+    () => summarize(preview?.transactions ?? []),
+    [preview],
+  );
+  const incomeRows = (preview?.transactions ?? []).filter((t) => t.amount >= 0);
   const selectedRows = useMemo(
     () => groups.flatMap((g) => g.rows).filter((t) => selected.has(t.index)),
     [groups, selected],
@@ -285,11 +293,14 @@ function BankStatementView({
     setRemember({
       index: transaction.index,
       keyword: suggestKeyword(transaction.description, transaction.label),
-      category: rememberCategory(
-        transaction,
-        selected.has(transaction.index),
-        categoryOverrides,
-      ),
+      category:
+        transaction.amount >= 0
+          ? SALARY_CATEGORY
+          : rememberCategory(
+              transaction,
+              selected.has(transaction.index),
+              categoryOverrides,
+            ),
     });
   }
 
@@ -310,19 +321,21 @@ function BankStatementView({
     const snapshot = preview;
     if (!snapshot) return;
     const expenseRows = snapshot.transactions.filter((t) => t.amount < 0);
-    if (expenseRows.length === 0) return;
+    const rows = [...expenseRows, ...incomeRows];
     const seq = ++refreshSeq.current;
-    const results = await classifyBankBookings(
-      listId,
-      expenseRows.map((t) => t.description),
-    );
+    const results = (
+      await Promise.all([
+        classifyBankBookings(listId, expenseRows.map((t) => t.description), false),
+        classifyBankBookings(listId, incomeRows.map((t) => t.description), true),
+      ])
+    ).flat();
     if (seq !== refreshSeq.current) return;
     // Only this function changes the transactions of an open preview, and
     // every older reclassification was dropped above, so the snapshot is
     // still the current preview (checked again in the updater).
     const { transactions } = applyClassifications(
       snapshot.transactions,
-      expenseRows,
+      rows,
       results,
       new Set(),
     );
@@ -333,7 +346,7 @@ function BankStatementView({
       (prev) =>
         applyClassifications(
           snapshot.transactions,
-          expenseRows,
+          rows,
           results,
           prev,
           keep,
@@ -362,7 +375,9 @@ function BankStatementView({
       ),
     );
     const keep = new Set(categoryOverrides.keys());
-    if (saved.category !== RULE_CATEGORY_IGNORE) {
+    const isIncome = incomeRows.some((t) => t.index === remember.index);
+    // Income is not imported and only follows the rules, so no choice per row.
+    if (saved.category !== RULE_CATEGORY_IGNORE && !isIncome) {
       // The user just named the category of this booking, so the row takes it
       // even if the edited keyword does not match it.
       chooseCategory(remember.index, saved.category);
@@ -473,16 +488,17 @@ function BankStatementView({
             />
           )
         }
-        rememberForm={draft && renderRememberForm(draft)}
+        rememberForm={draft && renderRememberForm(draft, false)}
       />
     );
   }
 
-  function renderRememberForm(draft: RememberDraft) {
+  function renderRememberForm(draft: RememberDraft, income: boolean) {
     return (
       <RememberMerchantForm
         draft={draft}
         categories={categories}
+        income={income}
         busy={rememberBusy}
         error={rememberError}
         onChange={setRemember}
@@ -526,6 +542,44 @@ function BankStatementView({
           </li>
         )}
         {rows.map(renderRow)}
+      </BankBookingGroup>
+    );
+  }
+
+  function renderIncome() {
+    return (
+      <BankBookingGroup
+        title="Einnahmen"
+        count={incomeRows.length}
+        total={summary.income}
+        open={openGroups.has(INCOME_GROUP)}
+        onToggleOpen={() => toggleGroup(INCOME_GROUP)}
+      >
+        <li className="text-xs text-gray-500">
+          Einnahmen werden nur angezeigt und nicht importiert.
+        </li>
+        {incomeRows.map((transaction) => {
+          const draft =
+            remember?.index === transaction.index ? remember : null;
+          const canRemember =
+            stage === "preview" && transaction.category === null && !draft;
+          return (
+            <BankBookingRow
+              key={transaction.index}
+              transaction={transaction}
+              title={bookingTitle(transaction)}
+              onRemember={
+                canRemember ? () => openRemember(transaction) : undefined
+              }
+              category={
+                <p className="ml-3 mt-1 text-xs text-gray-500">
+                  Kategorie: {categoryLabel(incomeCategory(transaction))}
+                </p>
+              }
+              rememberForm={draft && renderRememberForm(draft, true)}
+            />
+          );
+        })}
       </BankBookingGroup>
     );
   }
@@ -603,19 +657,14 @@ function BankStatementView({
             </div>
           )}
 
+          <BankSummaryCard summary={summary} />
           <p className="text-xs text-gray-500">
             Hake an, was in die Liste soll, und prüfe die Kategorie jeder
             Buchung.
           </p>
           {groups.map(renderGroup)}
 
-          {incomeCount > 0 && (
-            <p className="mt-3 text-xs text-gray-400">
-              {incomeCount === 1
-                ? "1 Einnahme im Auszug wird ignoriert."
-                : `${incomeCount} Einnahmen im Auszug werden ignoriert.`}
-            </p>
-          )}
+          {incomeRows.length > 0 && renderIncome()}
 
           {merchantRules}
 

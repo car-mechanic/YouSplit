@@ -385,8 +385,11 @@ def parse_bank_statement(
 
     transactions: list[schemas.BankTransaction] = []
     for index, booking in enumerate(result.bookings):
-        classification = bank_statement.classify(booking.description, rules)
         is_expense = booking.amount < 0
+        classify = (
+            bank_statement.classify if is_expense else category_rules.classify_income
+        )
+        classification = classify(booking.description, rules)
         transactions.append(
             schemas.BankTransaction(
                 index=index,
@@ -395,7 +398,8 @@ def parse_bank_statement(
                 amount=booking.amount,
                 category=classification.category,
                 label=classification.label,
-                # Einnahmen (Erstattungen, Gehalt) sind nie "Lebensmittelkosten"
+                # Income (refunds, salary) is never a grocery expense, not
+                # even if a rule files it as food.
                 is_food=classification.is_food and is_expense,
                 duplicate=is_expense
                 and booking.booking_date is not None
@@ -430,19 +434,22 @@ def classify_bank_bookings(
     Called after the user remembered a merchant: the PDF is not kept, so the
     preview sends its booking texts and gets the same result ``parse`` would
     give now. One source of truth for matching instead of a copy in the
-    frontend. The sign of the amount is the caller's business (only expenses
-    are shown), so ``is_food`` here only reflects the category.
+    frontend. The texts carry no amount, so the caller says whether they are
+    income; those follow the user's rules only and are never food.
     """
     _get_list_or_404(db, list_id)
     rules = bank_statement.prepare_rules(category_rules.rule_pairs(db, list_id))
+    classify = (
+        category_rules.classify_income if payload.income else bank_statement.classify
+    )
     results = []
     for description in payload.descriptions:
-        classification = bank_statement.classify(description, rules)
+        classification = classify(description, rules)
         results.append(
             schemas.BankClassification(
                 category=classification.category,
                 label=classification.label,
-                is_food=classification.is_food,
+                is_food=classification.is_food and not payload.income,
             )
         )
     return schemas.BankClassifyResponse(results=results)

@@ -2,6 +2,7 @@ import type { BankTransaction, Expense } from "./api";
 import {
   categoryOptions,
   FALLBACK_CATEGORY,
+  OTHER_INCOME,
   RULE_CATEGORY_FOOD,
   RULE_CATEGORY_IGNORE,
 } from "./categories";
@@ -27,6 +28,14 @@ export function rowCategory(
   overrides: CategoryOverrides,
 ): string {
   return overrides.get(transaction.index) ?? startCategory(transaction);
+}
+
+/** Category shown for income: only a rule of the user names one. */
+export function incomeCategory(transaction: BankTransaction): string {
+  const { category } = transaction;
+  return category === null || category === RULE_CATEGORY_IGNORE
+    ? OTHER_INCOME
+    : category;
 }
 
 /**

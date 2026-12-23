@@ -8,10 +8,10 @@ interface BankBookingGroupProps {
   count: number;
   total: number;
   /** Ticked rows, visible in the header because the group may be collapsed. */
-  selectedCount: number;
+  selectedCount?: number;
   open: boolean;
   onToggleOpen: () => void;
-  allSelected: boolean;
+  allSelected?: boolean;
   /** Missing if there is nothing to select at once. */
   onSelectAll?: (checked: boolean) => void;
   /** The rows as `<li>` elements, or a note if the group is empty. */
@@ -23,10 +23,10 @@ function BankBookingGroup({
   title,
   count,
   total,
-  selectedCount,
+  selectedCount = 0,
   open,
   onToggleOpen,
-  allSelected,
+  allSelected = false,
   onSelectAll,
   children,
 }: BankBookingGroupProps) {

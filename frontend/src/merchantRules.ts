@@ -102,7 +102,7 @@ export function suggestKeyword(description: string, label: string | null): strin
 /**
  * Merge the backend's new classification into the preview.
  *
- * `results` belong to `expenseRows` in the same order (only expenses are sent).
+ * `results` belong to `rows` in the same order.
  * Selection follows only rows whose food status changed: newly recognized food
  * is preselected (unless it already exists in the list), rows that are no
  * longer food are deselected. Everything the user picked by hand stays, and so
@@ -111,13 +111,13 @@ export function suggestKeyword(description: string, label: string | null): strin
  */
 export function applyClassifications(
   transactions: BankTransaction[],
-  expenseRows: BankTransaction[],
+  rows: BankTransaction[],
   results: BankClassification[],
   selected: ReadonlySet<number>,
   keep: ReadonlySet<number> = new Set(),
 ): { transactions: BankTransaction[]; selected: Set<number> } {
   const byIndex = new Map<number, BankClassification>();
-  expenseRows.forEach((row, position) => {
+  rows.forEach((row, position) => {
     const result = results[position];
     if (result) byIndex.set(row.index, result);
   });

@@ -425,6 +425,8 @@ class BankClassifyRequest(BaseModel):
     descriptions: list[
         Annotated[str, StringConstraints(max_length=MAX_CLASSIFY_TEXT_LENGTH)]
     ] = Field(max_length=MAX_CLASSIFY_TEXTS)
+    # All texts of the request are income (see ``category_rules.classify_income``)
+    income: bool = False
 
 
 class BankClassification(BaseModel):

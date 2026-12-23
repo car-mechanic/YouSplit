@@ -5,6 +5,7 @@ import {
   isAllSelected,
   selectAll,
   sumCents,
+  summarize,
 } from "./bankGroups";
 import { DEFAULT_CATEGORIES, UNCATEGORIZED } from "./categories";
 import { applyClassifications } from "./merchantRules";
@@ -89,6 +90,23 @@ describe("groupExpenses", () => {
       [UNCATEGORIZED, [2]],
     ]);
     expect(next.selected).toEqual(new Set([1, 2]));
+  });
+});
+
+describe("summarize", () => {
+  it("adds up income, expenses and the difference to the cent", () => {
+    const rows = [0.1, 0.2, -0.7, -1.15].map((amount) => row({ amount }));
+    expect(summarize(rows)).toEqual({
+      income: 0.3,
+      expenses: 1.85,
+      balance: -1.55,
+      signGuessed: false,
+    });
+  });
+
+  it("reports guessed signs", () => {
+    const rows = [row({}), row({ sign_guessed: true })];
+    expect(summarize(rows).signGuessed).toBe(true);
   });
 });
 

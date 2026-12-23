@@ -78,6 +78,21 @@ def rule_pairs(db: Session, list_id: uuid.UUID) -> list[tuple[str, str]]:
     ]
 
 
+def classify_income(
+    description: str, rules: bank_statement.PreparedRules
+) -> bank_statement.Classification:
+    """Categorize income by the user's rules only.
+
+    The merchant list and the heuristic know shops, and money from a shop is a
+    refund, not groceries. ``classify`` falls back to both, so it is only asked
+    if a rule hits (it then picks the longest keyword as for expenses).
+    """
+    folded = f" {bank_statement.fold_keyword(description)} "
+    if any(f" {keyword} " in folded for keyword, _ in rules.entries):
+        return bank_statement.classify(description, rules)
+    return bank_statement.Classification(category=None, label=None)
+
+
 def upsert_rule(
     db: Session, list_id: uuid.UUID, raw_keyword: str, category: str
 ) -> tuple[models.CategoryRule, bool]:

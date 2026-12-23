@@ -25,6 +25,15 @@ export const FALLBACK_CATEGORY = "Sonstiges";
 export const RULE_CATEGORY_FOOD = "Lebensmittel";
 export const RULE_CATEGORY_IGNORE = "Ignorieren";
 
+/** Income without a rule of the user; display only, never stored. */
+export const OTHER_INCOME = "Sonstige Einnahmen";
+export const SALARY_CATEGORY = "Gehalt";
+
+/** Categories income can be remembered with: salary plus those of the list. */
+export function incomeCategoryOptions(categories: readonly string[]): string[] {
+  return [...new Set([SALARY_CATEGORY, ...categories])];
+}
+
 /**
  * Categories a merchant can be remembered with: all of the list, the current
  * one even if no expense uses it (yet), and the "not food" marker at the end.

@@ -8,6 +8,12 @@
 - The import preview groups expenses by category, each with count, sum and
   "Alle auswählen". Groceries come first and are expanded, possible duplicates
   are never ticked by "Alle auswählen".
+- The import preview shows income, expenses and the difference of the statement.
+  Income has its own group and is never imported. It only gets a category from
+  your remembered merchants, for example "Gehalt", so a refund from a
+  supermarket never counts as groceries.
+- Bookings whose sign was not readable in the PDF are marked, and the totals
+  then say "Vorzeichen teils geschätzt".
 - Merchant keywords no longer appear in the log. The import view now says that
   everyone with the list link can see remembered merchants.
 - Home Assistant: "Meine Listen" only shows lists you created and lists you are

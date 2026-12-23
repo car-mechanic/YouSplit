@@ -3,11 +3,12 @@ import {
   bookingTitle,
   canRememberMerchant,
   importCategoryOptions,
+  incomeCategory,
   rememberCategory,
   rowCategory,
   startCategory,
 } from "./bankCategories";
-import { categoryOptions } from "./categories";
+import { categoryOptions, incomeCategoryOptions } from "./categories";
 import { makeBankTransaction } from "./testBankTransaction";
 import { makeExpense } from "./testExpense";
 
@@ -19,6 +20,22 @@ describe("startCategory", () => {
     ["Ignorieren", "Sonstiges"],
   ])("starts a row recognized as %j with %j", (category, expected) => {
     expect(startCategory(makeBankTransaction({ category }))).toBe(expected);
+  });
+});
+
+describe("income", () => {
+  it.each([
+    [null, "Sonstige Einnahmen"],
+    ["Ignorieren", "Sonstige Einnahmen"],
+    ["Gehalt", "Gehalt"],
+  ])("shows income with category %j as %j", (category, expected) => {
+    const income = makeBankTransaction({ amount: 5, category });
+    expect(incomeCategory(income)).toBe(expected);
+  });
+
+  it("offers salary once in addition to the categories of the list", () => {
+    expect(incomeCategoryOptions(["Haushalt"])).toEqual(["Gehalt", "Haushalt"]);
+    expect(incomeCategoryOptions(["Gehalt"])).toEqual(["Gehalt"]);
   });
 });
 

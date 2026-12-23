@@ -17,6 +17,28 @@ export function sumCents(values: readonly number[]): number {
   return values.reduce((sum, value) => sum + Math.round(value * 100), 0) / 100;
 }
 
+/** Totals of the whole statement, independent of what is ticked. */
+export interface BankSummary {
+  income: number;
+  expenses: number;
+  /** Income minus expenses. */
+  balance: number;
+  /** At least one sign was not readable in the PDF, so the totals may be off. */
+  signGuessed: boolean;
+}
+
+export function summarize(
+  transactions: readonly BankTransaction[],
+): BankSummary {
+  const amounts = transactions.map((t) => t.amount);
+  return {
+    income: sumCents(amounts.filter((amount) => amount >= 0)),
+    expenses: sumCents(amounts.filter((a) => a < 0).map(Math.abs)),
+    balance: sumCents(amounts),
+    signGuessed: transactions.some((t) => t.sign_guessed),
+  };
+}
+
 /**
  * Group a row is shown in: the category it is imported with, except that
  * bookings nobody categorized yet stay visible as such.

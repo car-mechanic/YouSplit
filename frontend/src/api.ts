@@ -364,7 +364,8 @@ const CLASSIFY_TEXT_LENGTH = 500;
 /**
  * Classify preview texts again with the list's current rules (after a merchant
  * was remembered or forgotten). The PDF is not stored, so the texts go back.
- * Results come in the order of `descriptions`.
+ * Results come in the order of `descriptions`. Income only follows the user's
+ * rules, so it needs its own call.
  *
  * The parser has no fixed booking limit, so long statements are sent in
  * blocks instead of guessing a maximum the backend would have to accept.
@@ -374,6 +375,7 @@ const CLASSIFY_TEXT_LENGTH = 500;
 export async function classifyBankBookings(
   uuid: string,
   descriptions: string[],
+  income: boolean,
 ): Promise<BankClassification[]> {
   const results: BankClassification[] = [];
   for (let start = 0; start < descriptions.length; start += CLASSIFY_BATCH_SIZE) {
@@ -385,7 +387,7 @@ export async function classifyBankBookings(
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ descriptions: batch }),
+        body: JSON.stringify({ descriptions: batch, income }),
       },
     );
     results.push(...(await handleResponse<BankClassifyResponse>(response)).results);
