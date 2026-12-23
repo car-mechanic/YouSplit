@@ -312,6 +312,8 @@ export interface BankImportItem {
   /** Positiver Betrag in EUR. */
   amount: number;
   booking_date: string | null;
+  /** Falls back to `BankImportRequest.category`. */
+  category?: string;
 }
 
 export interface BankImportRequest {

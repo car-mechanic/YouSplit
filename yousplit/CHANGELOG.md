@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Bank statement import: every ticked booking has its own category. It starts
+  with the recognized one and can be changed in the preview.
 - Home Assistant: "Meine Listen" only shows lists you created and lists you are
   linked to as a person. Lists without a known creator (created before this
   version or via port 8099) stay visible to everyone who has opened them.

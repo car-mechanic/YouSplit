@@ -1,26 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { BankTransaction } from "./api";
 import {
   applyClassifications,
   foldKeyword,
   isKeywordValid,
   suggestKeyword,
 } from "./merchantRules";
-
-function row(overrides: Partial<BankTransaction>): BankTransaction {
-  return {
-    index: 0,
-    booking_date: "2026-03-12",
-    description: "",
-    amount: -10,
-    category: null,
-    label: null,
-    is_food: false,
-    duplicate: false,
-    sign_guessed: false,
-    ...overrides,
-  };
-}
+import { makeBankTransaction as row } from "./testBankTransaction";
 
 describe("foldKeyword", () => {
   it("folds like the backend: case, umlauts, accents and punctuation", () => {

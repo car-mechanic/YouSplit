@@ -73,7 +73,7 @@ delete the rules.
 - Lists without user accounts, shared by link
 - In Home Assistant: pick HA users as people; their lists show up on all their devices and refresh live
 - Expenses with payer, category and date
-- Bank statement import for grocery purchases
+- Bank statement import: groceries are preselected, other expenses can be added with their own category
 - Flexible cost splitting: equally, by percentage, by amount or by shares
 - Settle-up: who has to pay whom how much
 - Statistics by category and person

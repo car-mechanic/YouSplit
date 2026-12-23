@@ -484,7 +484,7 @@ def import_bank_statement(
                 amount=item.amount,
                 payer_name=payload.payer_name,
                 split_ratio=payer_share / item.amount,
-                category=payload.category,
+                category=item.category or payload.category,
                 receipt_date=item.booking_date,
                 currency="EUR",
                 exchange_rate=1.0,

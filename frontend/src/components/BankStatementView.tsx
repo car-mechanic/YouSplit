@@ -29,6 +29,7 @@ import type {
   CategoryRule,
   Expense,
 } from "../api";
+import { importCategoryOptions, rowCategory } from "../bankCategories";
 import {
   RULE_CATEGORIES,
   RULE_CATEGORY_FOOD,
@@ -44,6 +45,7 @@ import {
 import { formatDate, formatEuro } from "../format";
 import { collectParticipants } from "../participants";
 import { initialPayer, payerStorageKey } from "../payerStorage";
+import BankRowCategory from "./BankRowCategory";
 
 // Sentinel-Wert des Dropdowns für "Neue Person hinzufügen …"
 const NEW_PAYER = "__new__";
@@ -111,6 +113,10 @@ function BankStatementView({
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<BankStatementPreview | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  // Categories the user picked by hand; all other rows follow the recognition.
+  const [categoryOverrides, setCategoryOverrides] = useState<
+    ReadonlyMap<number, string>
+  >(new Map());
   // Bumped by every reclassification, new file and reset. A reclassification
   // only applies its answer if it is still the latest, so a slow response
   // never lands on another statement or overwrites a newer one.
@@ -186,6 +192,10 @@ function BankStatementView({
     () => [...foodRows, ...otherRows].filter((t) => selected.has(t.index)),
     [foodRows, otherRows, selected],
   );
+  const categories = useMemo(
+    () => importCategoryOptions(expenses, categoryOverrides),
+    [expenses, categoryOverrides],
+  );
   const selectedTotal = sumCents(selectedRows.map((t) => Math.abs(t.amount)));
 
   // Nur PDFs akzeptieren – über MIME-Typ ODER Dateiendung (mobile Browser setzen
@@ -209,6 +219,7 @@ function BankStatementView({
     try {
       const parsed = await parseBankStatement(listId, file);
       setPreview(parsed);
+      setCategoryOverrides(new Map());
       // Vorauswahl: erkannte Lebensmittel, aber nichts, was es schon gibt.
       setSelected(
         new Set(
@@ -236,6 +247,7 @@ function BankStatementView({
     setStage("idle");
     setPreview(null);
     setSelected(new Set());
+    setCategoryOverrides(new Map());
     setFileName(null);
     setError(null);
     setResult(null);
@@ -248,6 +260,10 @@ function BankStatementView({
       else next.add(index);
       return next;
     });
+  }
+
+  function chooseCategory(index: number, category: string) {
+    setCategoryOverrides((current) => new Map(current).set(index, category));
   }
 
   function setAllFood(checked: boolean) {
@@ -393,6 +409,7 @@ function BankStatementView({
           title: titleOf(t),
           amount: Math.abs(t.amount),
           booking_date: t.booking_date,
+          category: rowCategory(t, categoryOverrides),
         })),
       });
       localStorage.setItem(payerStorageKey(listId), payer);
@@ -482,6 +499,15 @@ function BankStatementView({
             )}
           </span>
         </label>
+        {checked && (
+          <BankRowCategory
+            index={transaction.index}
+            title={titleOf(transaction)}
+            value={rowCategory(transaction, categoryOverrides)}
+            options={categories}
+            onChange={(category) => chooseCategory(transaction.index, category)}
+          />
+        )}
         {canRemember && !draft && (
           <button
             type="button"
@@ -774,8 +800,8 @@ function BankStatementView({
               {showOthers && (
                 <>
                   <p className="mt-2 text-xs text-gray-400">
-                    Hier angehakte Buchungen werden ebenfalls als Lebensmittel
-                    angelegt.
+                    Hake an, was in die Liste soll, und prüfe die Kategorie
+                    jeder Buchung.
                   </p>
                   <ul className="mt-2 space-y-2">{otherRows.map(renderRow)}</ul>
                 </>

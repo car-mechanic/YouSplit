@@ -445,6 +445,8 @@ class BankImportItem(BaseModel):
     title: Title
     amount: float = Field(gt=0, allow_inf_nan=False)
     booking_date: date | None = None
+    # Falls back to ``BankImportRequest.category``
+    category: Category | None = None
 
 
 class BankImportRequest(BaseModel):

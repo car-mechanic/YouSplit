@@ -256,6 +256,34 @@ class ExpensesApiTest(unittest.TestCase):
         self.assertEqual(set(stored[0]["splits"]), {"Neu"})
         self.assertEqual(stored[0]["split_ratio"], 1.0)
 
+    def test_import_stores_the_category_of_each_item(self) -> None:
+        items = [
+            {"title": "Stadtwerke", "amount": 80.0, "category": " Haushalt "},
+            {"title": "Kino", "amount": 20.0, "category": None},
+            {"title": "Rewe", "amount": 10.0},
+        ]
+        for fallback, expected in (({}, "Lebensmittel"), ({"category": "Freizeit"}, "Freizeit")):
+            with self.subTest(fallback=fallback):
+                self.setUp()
+                self.assertEqual(self.import_items(items=items, **fallback).status_code, 201)
+                stored = self.client.get(f"/api/lists/{self.list_id}").json()["expenses"]
+                self.assertEqual(
+                    {e["title"]: e["category"] for e in stored},
+                    {"Stadtwerke": "Haushalt", "Kino": expected, "Rewe": expected},
+                )
+                self.assertEqual({e["title"]: e["splits"] for e in stored}["Rewe"], {"Kev": 10.0})
+
+    def test_import_with_invalid_category_creates_nothing(self) -> None:
+        for category in ("", "   ", "x" * 101):
+            with self.subTest(category=category):
+                items = [
+                    {"title": "Rewe", "amount": 10.0},
+                    {"title": "Kino", "amount": 20.0, "category": category},
+                ]
+                self.assertEqual(self.import_items(items=items).status_code, 422)
+                stored = self.client.get(f"/api/lists/{self.list_id}").json()["expenses"]
+                self.assertEqual(stored, [])
+
     def test_import_ungueltige_eingaben(self) -> None:
         self.assertEqual(self.import_items(items=[]).status_code, 422)
         bad_amount = [{"title": "x", "amount": 0}]
