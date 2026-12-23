@@ -16,6 +16,8 @@ interface BankBookingRowProps {
   category: ReactNode;
   /** Open "Händler merken" form. */
   rememberForm: ReactNode;
+  /** Result of remembering the merchant that needs the user's attention. */
+  notice?: string;
 }
 
 /** One booking of the bank statement preview. */
@@ -27,6 +29,7 @@ function BankBookingRow({
   onRemember,
   category,
   rememberForm,
+  notice,
 }: BankBookingRowProps) {
   const Container = onToggle ? "label" : "div";
   return (
@@ -80,6 +83,14 @@ function BankBookingRow({
         </span>
       </Container>
       {category}
+      {notice && (
+        <p
+          role="status"
+          className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 sm:ml-7"
+        >
+          {notice}
+        </p>
+      )}
       {onRemember && (
         <button
           type="button"

@@ -3,7 +3,9 @@ import {
   applyClassifications,
   foldKeyword,
   isKeywordValid,
+  keywordMatches,
   suggestKeyword,
+  unmatchedRuleNotice,
 } from "./merchantRules";
 import { makeBankTransaction as row } from "./testBankTransaction";
 
@@ -135,5 +137,27 @@ describe("applyClassifications", () => {
     );
     expect(result.transactions.map((t) => t.category)).toEqual(["Haushalt", "Haushalt"]);
     expect([...result.selected]).toEqual([1]);
+  });
+});
+
+describe("keywordMatches", () => {
+  it("compares whole words in the folded form", () => {
+    expect(keywordMatches("müller e.k.", "Lastschrift MUELLER E K Ulm")).toBe(true);
+    expect(keywordMatches("Mark", "SUPERMARKT Ulm")).toBe(false);
+  });
+});
+
+describe("unmatchedRuleNotice", () => {
+  it("is silent if the rule hits the booking", () => {
+    expect(unmatchedRuleNotice("Kiosk", "Kiosk Ulm", true)).toBeNull();
+  });
+
+  it("says that the rule is saved but misses the booking", () => {
+    const notice = unmatchedRuleNotice("Bäcker", "Kiosk Ulm", false);
+    expect(notice).toContain("„Bäcker“ ist gespeichert");
+    expect(notice).not.toContain("nur für diesen Import");
+    expect(unmatchedRuleNotice("Bäcker", "Kiosk Ulm", true)).toContain(
+      "nur für diesen Import",
+    );
   });
 });

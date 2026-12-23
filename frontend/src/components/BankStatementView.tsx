@@ -54,7 +54,11 @@ import {
   UNCATEGORIZED,
 } from "../categories";
 import { createLatestGuard } from "../latestGuard";
-import { isKeywordValid, suggestKeyword } from "../merchantRules";
+import {
+  isKeywordValid,
+  suggestKeyword,
+  unmatchedRuleNotice,
+} from "../merchantRules";
 import { formatEuro } from "../format";
 import { collectParticipants } from "../participants";
 import { initialPayer, payerStorageKey } from "../payerStorage";
@@ -146,6 +150,12 @@ function BankStatementView({
   const [rules, setRules] = useState<CategoryRule[]>([]);
   const [rulesError, setRulesError] = useState<string | null>(null);
   const [remember, setRemember] = useState<RememberDraft | null>(null);
+  // Shown at the row until its rule is deleted or another form opens.
+  const [ruleNotice, setRuleNotice] = useState<{
+    index: number;
+    ruleId: string;
+    text: string;
+  } | null>(null);
   const [rememberBusy, setRememberBusy] = useState(false);
   const [rememberError, setRememberError] = useState<string | null>(null);
 
@@ -266,6 +276,7 @@ function BankStatementView({
     setRemember(null);
     setRememberBusy(false);
     setRememberError(null);
+    setRuleNotice(null);
     setStage("idle");
     updatePreview(null);
     setSelected(new Set());
@@ -337,6 +348,7 @@ function BankStatementView({
   function openRemember(transaction: BankTransaction) {
     // The running save closes its form and focuses its row at the end.
     if (rememberBusy) return;
+    setRuleNotice(null);
     setRememberError(null);
     setRemember({
       index: transaction.index,
@@ -420,6 +432,15 @@ function BankStatementView({
     updateOverrides((current) =>
       overrideByRule(current, isIncome ? null : remember.index, saved),
     );
+    const row = preview?.transactions.find((t) => t.index === remember.index);
+    const text =
+      row &&
+      unmatchedRuleNotice(
+        saved.recipient_keyword,
+        row.description,
+        latestOverrides.current.has(row.index),
+      );
+    setRuleNotice(text ? { index: row.index, ruleId: saved.id, text } : null);
     // The override may move the row before the answer does; the form in it has
     // to stay visible, also for an error.
     showGroupOfRow(remember.index);
@@ -450,6 +471,7 @@ function BankStatementView({
     rulesGuard.renew();
     setRules((current) => current.filter((r) => r.id !== rule.id));
     updateOverrides((current) => withoutRule(current, rule.id));
+    setRuleNotice((current) => (current?.ruleId === rule.id ? null : current));
     try {
       await refreshPreview();
     } catch (err) {
@@ -505,6 +527,10 @@ function BankStatementView({
 
   // ---------- Bookings of the preview ----------
 
+  function noticeOf({ index }: BankTransaction) {
+    return ruleNotice?.index === index ? ruleNotice.text : undefined;
+  }
+
   function renderRow(transaction: BankTransaction) {
     const checked = selected.has(transaction.index);
     const canRemember =
@@ -534,6 +560,7 @@ function BankStatementView({
           )
         }
         rememberForm={draft && renderRememberForm(draft, false)}
+        notice={noticeOf(transaction)}
       />
     );
   }
@@ -622,6 +649,7 @@ function BankStatementView({
                 </p>
               }
               rememberForm={draft && renderRememberForm(draft, true)}
+              notice={noticeOf(transaction)}
             />
           );
         })}

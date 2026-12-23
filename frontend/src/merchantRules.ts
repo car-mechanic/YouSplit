@@ -41,6 +41,28 @@ export function isKeywordValid(keyword: string): boolean {
   return foldKeyword(keyword).replace(/ /g, "").length >= MIN_KEYWORD_LENGTH;
 }
 
+/** Whether a rule with this keyword hits the booking (whole words, as in the backend). */
+export function keywordMatches(keyword: string, description: string): boolean {
+  return ` ${foldKeyword(description)} `.includes(` ${foldKeyword(keyword)} `);
+}
+
+/**
+ * Notice for the row a merchant was remembered from, `null` if the saved
+ * keyword matches it. `keepsCategory`: the row takes the chosen category
+ * anyway, but only in this import.
+ */
+export function unmatchedRuleNotice(
+  keyword: string,
+  description: string,
+  keepsCategory: boolean,
+): string | null {
+  if (keywordMatches(keyword, description)) return null;
+  const notice = `Die Regel „${keyword}“ ist gespeichert, trifft diese Buchung aber nicht.`;
+  return keepsCategory
+    ? `${notice} Die gewählte Kategorie gilt hier nur für diesen Import.`
+    : notice;
+}
+
 // Booking prefixes and filler words that are not part of a merchant name
 // (folded form). Kept close to `_LABEL_NOISE` in the backend.
 const NOISE_WORDS = new Set([
@@ -67,9 +89,8 @@ const LEGAL_FORMS = new Set(["EK", "EKFM", "EKFR", "OHG", "KG", "GMBH", "UG", "A
  * legal form.
  */
 export function suggestKeyword(description: string, label: string | null): string {
-  if (label && isKeywordValid(label)) {
-    const folded = ` ${foldKeyword(description)} `;
-    if (folded.includes(` ${foldKeyword(label)} `)) return label;
+  if (label && isKeywordValid(label) && keywordMatches(label, description)) {
+    return label;
   }
 
   const words: string[] = [];
