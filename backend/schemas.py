@@ -307,10 +307,13 @@ class MyList(BaseModel):
 
     id: uuid.UUID
     title: str
-    # Letzter Besuch dieses Benutzers; None = nur als Person verknüpft
+    # Last visit of this user; None = linked or created, but never opened
     last_visit: datetime | None
-    # Der Benutzer ist als Person der Liste verknüpft (dann nicht entfernbar)
+    # The user is linked as a person of the list (then it cannot be removed)
     is_member: bool
+    # The user may rename and delete the list. The creator's ID itself stays
+    # on the server.
+    can_manage: bool
 
 
 class BookmarkImport(BaseModel):

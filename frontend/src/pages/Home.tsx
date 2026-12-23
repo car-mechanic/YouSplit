@@ -11,8 +11,9 @@ import {
   withReason,
 } from "../api";
 import type { MyList } from "../api";
-import { formatDate } from "../format";
 import { useMe } from "../haSession";
+import { fromBrowser, fromServer } from "../listCards";
+import type { ListCard } from "../listCards";
 import { useLiveRefresh } from "../liveRefresh";
 import {
   addRecentList,
@@ -28,33 +29,6 @@ import Modal from "../components/Modal";
 
 // Neue geteilte Listen anderer erscheinen ohne Neuladen
 const LIVE_REFRESH_MS = 30_000;
-
-/** Eine Karte der Startseite, egal ob vom Server oder aus dem Browser. */
-interface ListCard {
-  id: string;
-  title: string;
-  /** Unterzeile: Datum des letzten Besuchs oder Hinweis */
-  subtitle: string;
-  shared: boolean;
-}
-
-function fromServer(item: MyList): ListCard {
-  return {
-    id: item.id,
-    title: item.title,
-    subtitle: item.last_visit ? formatDate(item.last_visit) : "Mit dir geteilt",
-    shared: item.is_member,
-  };
-}
-
-function fromBrowser(item: RecentList): ListCard {
-  return {
-    id: item.id,
-    title: item.title,
-    subtitle: formatDate(item.lastVisit),
-    shared: false,
-  };
-}
 
 /**
  * Startseite / Dashboard (Roadmap 3.0 #1).
@@ -276,11 +250,13 @@ function Home() {
                     <ArrowRight className="ml-auto h-4 w-4 text-emerald-600" />
                   </p>
                 </Link>
-                <ListCardMenu
-                  title={item.title}
-                  onRename={() => openRename(item)}
-                  onDelete={() => openDelete(item)}
-                />
+                {item.canManage && (
+                  <ListCardMenu
+                    title={item.title}
+                    onRename={() => openRename(item)}
+                    onDelete={() => openDelete(item)}
+                  />
+                )}
               </div>
             ))}
           </div>

@@ -19,9 +19,11 @@ import bank_statement
 import category_rules
 import duplicates
 import models
+import my_lists
 import schemas
 from currency import ExchangeRateError, get_exchange_rate
 from database import get_db
+from ha_identity import HaUser, current_user
 from settlement import calculate_settlement, collect_persons
 from splits import fair_split
 
@@ -99,6 +101,19 @@ def _get_list_or_404(db: Session, list_id: uuid.UUID) -> models.SharedList:
     return shared_list
 
 
+def _ensure_can_manage(shared_list: models.SharedList, user: HaUser | None) -> None:
+    """403 if a Home Assistant user renames or deletes somebody else's list.
+
+    Without a user (direct port) there is no account to check, so everybody who
+    knows the share link keeps full access there.
+    """
+    if user is not None and not my_lists.can_manage(shared_list.created_by, user.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Nur wer die Liste erstellt hat, kann sie umbenennen oder löschen.",
+        )
+
+
 def _get_expense_or_404(
     db: Session, list_id: uuid.UUID, expense_id: uuid.UUID
 ) -> models.Expense:
@@ -153,10 +168,13 @@ async def _rate_or_502(currency: str) -> float:
 )
 def create_list(
     payload: schemas.SharedListCreate,
+    user: HaUser | None = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> models.SharedList:
-    """Legt eine neue geteilte Liste an. Ihre UUID dient als Share-Link."""
-    new_list = models.SharedList(title=payload.title)
+    """Creates a new shared list. Its UUID doubles as the share link."""
+    new_list = models.SharedList(
+        title=payload.title, created_by=user.id if user else None
+    )
     db.add(new_list)
     db.commit()
     db.refresh(new_list)
@@ -176,10 +194,12 @@ def get_list(
 def rename_list(
     list_id: uuid.UUID,
     payload: schemas.SharedListUpdate,
+    user: HaUser | None = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> models.SharedList:
     """Renames a list (from the menu on the overview cards)."""
     shared_list = _get_list_or_404(db, list_id)
+    _ensure_can_manage(shared_list, user)
     shared_list.title = payload.title
     db.commit()
     db.refresh(shared_list)
@@ -189,6 +209,7 @@ def rename_list(
 @router.delete("/{list_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_list(
     list_id: uuid.UUID,
+    user: HaUser | None = Depends(current_user),
     db: Session = Depends(get_db),
 ) -> Response:
     """Deletes a list with its expenses, category rules and bookmarks.
@@ -197,6 +218,7 @@ def delete_list(
     PostgreSQL, SQLite (tests) does not enforce foreign keys by default.
     """
     shared_list = _get_list_or_404(db, list_id)
+    _ensure_can_manage(shared_list, user)
     db.query(models.ListBookmark).filter(
         models.ListBookmark.list_id == list_id
     ).delete(synchronize_session=False)

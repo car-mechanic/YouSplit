@@ -21,8 +21,12 @@ Add-on währenddessen kurz an (`backup: cold`).
 YouSplit den angemeldeten HA-Benutzer. Dann gilt:
 
 - **Meine Listen** auf der Startseite kommen vom Server: jede Liste, die du
-  geöffnet hast, und jede, in der du als Person verknüpft bist. Handy, PC und
-  Tablet zeigen dieselben Listen.
+  erstellt hast, und jede, in der du als Person verknüpft bist. Handy, PC und
+  Tablet zeigen dieselben Listen. Listen ohne Ersteller (ältere oder über
+  Port 8099 angelegte) erscheinen, sobald du sie geöffnet hast.
+- **Umbenennen und Löschen** kann über Home Assistant nur, wer die Liste
+  erstellt hat. Listen ohne Ersteller kann jeder umbenennen und löschen. Über
+  Port 8099 gilt die Einschränkung nicht: dort reicht der Link.
 - **Personen aus Home Assistant:** Beim Festlegen der Personen erscheinen die
   HA-Benutzer zum Antippen. Verknüpfte Personen sehen die Liste automatisch und
   werden beim Eintragen als Zahler vorgeschlagen.

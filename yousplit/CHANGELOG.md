@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Home Assistant: "Meine Listen" only shows lists you created and lists you are
+  linked to as a person. Lists without a known creator (created before this
+  version or via port 8099) stay visible to everyone who has opened them.
+- Home Assistant: only the creator can rename or delete a list. Lists without a
+  known creator can still be managed by everyone, and so can any list via its
+  share link on port 8099.
 - Expenses in Bulgarian lev (BGN) can be saved again. The rate service dropped
   the currency when Bulgaria joined the euro; the fixed rate is used now.
 - The API no longer accepts cross-origin requests from `http://localhost:5173`.

@@ -1,8 +1,10 @@
-"""„Meine Listen“ eines Home-Assistant-Benutzers (2026-10-18).
+""""Meine Listen" of a Home Assistant user (2026-10-18).
 
-Sichtbar sind Listen, die der Benutzer geöffnet hat (``ListBookmark``), und
-Listen, in denen er als Person verknüpft ist (``SharedList.member_users``).
-Beides liegt auf dem Server, deshalb sieht er auf jedem Gerät dieselben Listen.
+A user sees the lists they created (``SharedList.created_by``) and the lists
+they are linked to as a person (``SharedList.member_users``). Lists without a
+creator (older ones, or created on the direct port) belong to nobody, so having
+opened them (``ListBookmark``) still counts; otherwise users would lose them.
+All of this lives on the server, so every device shows the same lists.
 """
 
 import uuid
@@ -15,8 +17,13 @@ import models
 import schemas
 
 
+def can_manage(created_by: str | None, user_id: str) -> bool:
+    """Whether the user may rename or delete a list with this creator."""
+    return created_by is None or created_by == user_id
+
+
 def visible_lists(db: Session, user_id: str) -> list[schemas.MyList]:
-    """Alle Listen des Benutzers, zuletzt besuchte zuerst."""
+    """All lists of the user, most recently visited first."""
     visits = {
         bookmark.list_id: bookmark.last_visit
         for bookmark in db.scalars(
@@ -29,21 +36,29 @@ def visible_lists(db: Session, user_id: str) -> list[schemas.MyList]:
             models.SharedList.title,
             models.SharedList.created_at,
             models.SharedList.member_users,
+            models.SharedList.created_by,
         )
     )
     # Haushaltsgroesse (wenige Dutzend Listen): Filtern in Python statt
     # JSON-Abfrage, die zwischen PostgreSQL und SQLite (Tests) abweicht.
     found: list[tuple[datetime, schemas.MyList]] = []
-    for list_id, title, created_at, member_users in rows:
+    for list_id, title, created_at, member_users, created_by in rows:
         is_member = user_id in (member_users or {}).values()
         last_visit = visits.get(list_id)
-        if last_visit is None and not is_member:
+        is_visible = is_member or (
+            last_visit is not None if created_by is None else created_by == user_id
+        )
+        if not is_visible:
             continue
         found.append(
             (
                 last_visit or created_at,
                 schemas.MyList(
-                    id=list_id, title=title, last_visit=last_visit, is_member=is_member
+                    id=list_id,
+                    title=title,
+                    last_visit=last_visit,
+                    is_member=is_member,
+                    can_manage=can_manage(created_by, user_id),
                 ),
             )
         )

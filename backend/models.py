@@ -35,6 +35,13 @@ class SharedList(Base):
         JSON, nullable=True, default=None
     )
 
+    # Home Assistant user ID of the creator (lists created via ingress). NULL for
+    # lists from the direct port and from before this column existed. Never sent
+    # to clients, they only get ``MyList.can_manage``.
+    created_by: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, default=None
+    )
+
     expenses: Mapped[list["Expense"]] = relationship(
         back_populates="shared_list", cascade="all, delete-orphan"
     )
@@ -117,12 +124,12 @@ class CategoryRule(Base):
 
 
 class ListBookmark(Base):
-    """Eine Liste in „Meine Listen“ eines Home-Assistant-Benutzers (2026-10-18).
+    """A Home Assistant user's visit to a list (2026-10-18).
 
-    Ersetzt fuer HA-Benutzer die Merkliste im localStorage: die kannte nur das
-    eigene Geraet, deshalb fehlten am PC die Listen vom Handy. Angelegt beim
-    Oeffnen einer Liste ueber Ingress. Listen, in denen der Benutzer als Person
-    verknuepft ist (``SharedList.member_users``), erscheinen auch ohne Eintrag.
+    Replaces the localStorage list for HA users: that one only knew its own
+    device, so lists from the phone were missing on the PC. Written whenever a
+    list is opened via ingress. It sorts "Meine Listen", but only makes a list
+    visible there if the list has no creator (see ``my_lists``).
     """
 
     __tablename__ = "list_bookmarks"

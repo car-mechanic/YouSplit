@@ -57,3 +57,9 @@ def ensure_schema_updates() -> None:
         connection.execute(
             text("ALTER TABLE shared_lists ADD COLUMN IF NOT EXISTS member_users JSON")
         )
+        connection.execute(
+            text(
+                "ALTER TABLE shared_lists "
+                "ADD COLUMN IF NOT EXISTS created_by VARCHAR(64)"
+            )
+        )

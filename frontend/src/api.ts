@@ -475,10 +475,12 @@ export interface HaUserOption {
 export interface MyList {
   id: string;
   title: string;
-  /** Letzter eigener Besuch; null = nur als Person verknüpft. */
+  /** Last own visit; null = linked or created, but never opened. */
   last_visit: string | null;
-  /** Als Person der Liste verknüpft (dann nicht entfernbar). */
+  /** Linked as a person of the list (then it cannot be removed). */
   is_member: boolean;
+  /** May rename and delete the list (its creator, or anyone if it has none). */
+  can_manage: boolean;
 }
 
 /** Angemeldeter HA-Benutzer oder null (direkter Port, Entwicklung). */
