@@ -127,6 +127,10 @@ docker compose up --build
 - Oberfläche: http://localhost:5173
 - API-Dokumentation: http://localhost:8000/docs
 
+Ruft ein Frontend von einem anderen Host oder Port die API direkt auf, trage
+seinen Origin in `CORS_ORIGINS` ein (kommagetrennt, Standard
+`http://localhost:5173`, `*` ist nicht erlaubt).
+
 ## Technik
 
 React + TypeScript (Vite, Tailwind) · FastAPI · PostgreSQL

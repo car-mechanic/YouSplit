@@ -142,6 +142,10 @@ docker compose up --build
 - User interface: http://localhost:5173
 - API documentation: http://localhost:8000/docs
 
+If a frontend on another host or port calls the API directly, list its origin in
+`CORS_ORIGINS` (comma-separated, default `http://localhost:5173`, `*` is not
+allowed).
+
 ## Tech stack
 
 React + TypeScript (Vite, Tailwind) · FastAPI · PostgreSQL

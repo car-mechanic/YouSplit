@@ -28,5 +28,7 @@ COPY --from=frontend /build/dist /app/static
 COPY yousplit/run.py /run.py
 
 ENV STATIC_DIR=/app/static
+# Frontend and API share one origin: allow no foreign origin
+ENV CORS_ORIGINS=""
 EXPOSE 8099
 CMD ["python", "/run.py"]

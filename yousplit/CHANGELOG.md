@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- The API no longer accepts cross-origin requests from `http://localhost:5173`.
+  The add-on serves frontend and API from one origin and needs no CORS.
+
 ## 1.6.2
 - Volksbank statements: the closing note ("Anlage 1") that itemises interest
   and fees no longer shows up as an extra expense in the import preview.

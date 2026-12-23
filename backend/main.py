@@ -16,6 +16,7 @@ from logging_setup import setup_logging
 setup_logging()
 
 import models  # noqa: E402,F401 — registriert die Tabellen bei Base.metadata
+from cors_config import allowed_origins  # noqa: E402
 from database import Base, engine, ensure_schema_updates  # noqa: E402
 from frontend_static import register_frontend  # noqa: E402
 from routers import lists, me, members  # noqa: E402
@@ -35,10 +36,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="YouSplit Backend", lifespan=lifespan)
 
-# Erlaubt dem Vite-Dev-Server (Port 5173), die API aufzurufen
+# Default: the Vite dev server (port 5173) may call the API
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=allowed_origins(os.environ),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

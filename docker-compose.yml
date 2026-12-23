@@ -23,6 +23,8 @@ services:
       DATABASE_URL: postgresql://yousplit:yousplit@db:5432/yousplit
       # Log-Level des Backends
       LOG_LEVEL: INFO
+      # Comma-separated origins that may call the API from another host or port
+      CORS_ORIGINS: ${CORS_ORIGINS-http://localhost:5173}
     volumes:
       - ./backend:/app
     depends_on:
