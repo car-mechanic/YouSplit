@@ -1,5 +1,6 @@
 import type { BankClassification, BankTransaction } from "./api";
 import type { CategoryOverrides } from "./bankOverrides";
+import type { LatestGuard } from "./latestGuard";
 import { applyClassifications } from "./merchantRules";
 
 /** New classification of a preview, ready to be applied to the state. */
@@ -38,4 +39,23 @@ export async function reclassify(
     transactions: apply(new Set()).transactions,
     select: (selected) => apply(selected).selected,
   };
+}
+
+/**
+ * Classify the statement that is open now, not the one of the click that led
+ * here: rows are keyed by position, so an answer applied to another statement
+ * would tick the wrong bookings. `null` if no statement is open or `guard` was
+ * renewed meanwhile (other statement or newer reclassification).
+ */
+export async function reclassifyOpen(
+  openTransactions: () => BankTransaction[] | null,
+  guard: LatestGuard,
+  classify: Parameters<typeof reclassify>[1],
+  currentOverrides: () => CategoryOverrides,
+): Promise<Reclassification | null> {
+  const transactions = openTransactions();
+  if (!transactions) return null;
+  const isLatest = guard.renew();
+  const result = await reclassify(transactions, classify, currentOverrides);
+  return isLatest() ? result : null;
 }

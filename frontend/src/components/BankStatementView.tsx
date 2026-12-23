@@ -42,7 +42,7 @@ import {
 import type { BankGroup } from "../bankGroups";
 import { overrideByHand, overrideByRule, withoutRule } from "../bankOverrides";
 import type { CategoryOverrides } from "../bankOverrides";
-import { reclassify } from "../bankReclassify";
+import { reclassifyOpen } from "../bankReclassify";
 import {
   categoryLabel,
   FALLBACK_CATEGORY,
@@ -51,6 +51,7 @@ import {
   SALARY_CATEGORY,
   UNCATEGORIZED,
 } from "../categories";
+import { createLatestGuard } from "../latestGuard";
 import { isKeywordValid, suggestKeyword } from "../merchantRules";
 import { formatEuro } from "../format";
 import { collectParticipants } from "../participants";
@@ -114,19 +115,24 @@ function BankStatementView({
   const [fileName, setFileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<BankStatementPreview | null>(null);
+  // Same value for code that continues after a request, where the state of the
+  // render is outdated. Only written by `updatePreview`.
+  const latestPreview = useRef(preview);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   // Categories set by hand or by remembering a merchant from the row; all
   // other rows follow the recognition.
   const [categoryOverrides, setCategoryOverrides] = useState<CategoryOverrides>(
     new Map(),
   );
-  // Same value for code that continues after a request, where the state of the
-  // render is outdated. Only written by `updateOverrides`.
+  // Like `latestPreview`, only written by `updateOverrides`.
   const latestOverrides = useRef(categoryOverrides);
-  // Bumped by every reclassification, new file and reset. A reclassification
-  // only applies its answer if it is still the latest, so a slow response
+  // Renewed by every reclassification, new file and reset, so a slow answer
   // never lands on another statement or overwrites a newer one.
-  const refreshSeq = useRef(0);
+  const [refreshGuard] = useState(createLatestGuard);
+  // Renewed by reset, the only way to another statement.
+  const [statementGuard] = useState(createLatestGuard);
+  // Renewed by every changed rule.
+  const [rulesGuard] = useState(createLatestGuard);
   const [openGroups, setOpenGroups] =
     useState<ReadonlySet<string>>(INITIAL_OPEN_GROUPS);
   const [result, setResult] = useState<{
@@ -213,10 +219,11 @@ function BankStatementView({
     setError(null);
     setFileName(file.name);
     setStage("parsing");
-    refreshSeq.current += 1;
+    refreshGuard.renew();
+    const rulesUnchanged = rulesGuard.capture();
     try {
       const parsed = await parseBankStatement(listId, file);
-      setPreview(parsed);
+      updatePreview(parsed);
       updateOverrides(() => new Map());
       // Vorauswahl: erkannte Lebensmittel, aber nichts, was es schon gibt.
       setSelected(
@@ -235,15 +242,26 @@ function BankStatementView({
           : "Der Kontoauszug konnte nicht gelesen werden.",
       );
       setStage("idle");
+      return;
+    }
+    // A rule changed while the file was read, which may have used the old ones.
+    if (!rulesUnchanged()) {
+      try {
+        await refreshPreview();
+      } catch (err) {
+        setRulesError(withReason("Die Vorschau ist nicht aktuell", err));
+      }
     }
   }
 
   function reset() {
-    refreshSeq.current += 1;
+    refreshGuard.renew();
+    statementGuard.renew();
     setRemember(null);
+    setRememberBusy(false);
     setRememberError(null);
     setStage("idle");
-    setPreview(null);
+    updatePreview(null);
     setSelected(new Set());
     updateOverrides(() => new Map());
     setFileName(null);
@@ -258,6 +276,11 @@ function BankStatementView({
       else next.add(index);
       return next;
     });
+  }
+
+  function updatePreview(next: BankStatementPreview | null) {
+    latestPreview.current = next;
+    setPreview(next);
   }
 
   function updateOverrides(
@@ -317,33 +340,28 @@ function BankStatementView({
    * matching (folding, rule precedence, longest keyword); a local copy would
    * drift apart from it.
    *
-   * Both updates are functional: ticks the user sets while the request runs
-   * stay, and the result is dropped if the preview changed meanwhile (new
-   * file, reset or a newer reclassification). Rows with an override stay
-   * ticked.
+   * Ticks the user sets while the request runs stay, and so do rows with an
+   * override.
    */
   async function refreshPreview(): Promise<void> {
-    const snapshot = preview;
-    if (!snapshot) return;
-    const seq = ++refreshSeq.current;
-    const { transactions, select } = await reclassify(
-      snapshot.transactions,
+    const result = await reclassifyOpen(
+      () => latestPreview.current?.transactions ?? null,
+      refreshGuard,
       (descriptions, income) =>
         classifyBankBookings(listId, descriptions, income),
       () => latestOverrides.current,
     );
-    if (seq !== refreshSeq.current) return;
-    // Only this function changes the transactions of an open preview, and
-    // every older reclassification was dropped above, so the snapshot is
-    // still the current preview (checked again in the updater).
-    setPreview((prev) =>
-      prev === snapshot ? { ...prev, transactions } : prev,
-    );
-    setSelected(select);
+    if (!result || !latestPreview.current) return;
+    updatePreview({
+      ...latestPreview.current,
+      transactions: result.transactions,
+    });
+    setSelected(result.select);
   }
 
   async function handleRememberSave() {
     if (!remember || !isKeywordValid(remember.keyword)) return;
+    const isSameStatement = statementGuard.capture();
     setRememberBusy(true);
     setRememberError(null);
     let saved: CategoryRule;
@@ -353,15 +371,32 @@ function BankStatementView({
         category: remember.category,
       });
     } catch (err) {
+      if (!isSameStatement()) {
+        setRulesError(withReason("Händler konnte nicht gemerkt werden", err));
+        return;
+      }
       setRememberError(withReason("Händler konnte nicht gemerkt werden", err));
       setRememberBusy(false);
       return;
     }
+    rulesGuard.renew();
     setRules((current) =>
       [...current.filter((rule) => rule.id !== saved.id), saved].sort((a, b) =>
         a.recipient_keyword.localeCompare(b.recipient_keyword, "de"),
       ),
     );
+    // The row belongs to a closed statement; the one open now only follows the
+    // new rule.
+    if (!isSameStatement()) {
+      try {
+        await refreshPreview();
+      } catch (err) {
+        setRulesError(
+          withReason("Händler gemerkt, aber die Vorschau ist nicht aktuell", err),
+        );
+      }
+      return;
+    }
     const isIncome = incomeRows.some((t) => t.index === remember.index);
     // Income is not imported and only follows the rules, so no choice per row.
     updateOverrides((current) =>
@@ -372,13 +407,14 @@ function BankStatementView({
     }
     try {
       await refreshPreview();
-      setRemember(null);
+      if (isSameStatement()) setRemember(null);
     } catch (err) {
+      if (!isSameStatement()) return;
       setRememberError(
         withReason("Händler gemerkt, aber die Vorschau ist nicht aktuell", err),
       );
     } finally {
-      setRememberBusy(false);
+      if (isSameStatement()) setRememberBusy(false);
     }
   }
 
@@ -390,6 +426,7 @@ function BankStatementView({
       setRulesError(withReason("Händler konnte nicht entfernt werden", err));
       return;
     }
+    rulesGuard.renew();
     setRules((current) => current.filter((r) => r.id !== rule.id));
     updateOverrides((current) => withoutRule(current, rule.id));
     try {

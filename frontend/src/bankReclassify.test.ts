@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { BankClassification } from "./api";
 import { overrideByHand } from "./bankOverrides";
 import type { CategoryOverrides } from "./bankOverrides";
-import { reclassify } from "./bankReclassify";
+import { reclassify, reclassifyOpen } from "./bankReclassify";
+import { createLatestGuard } from "./latestGuard";
 import { makeBankTransaction } from "./testBankTransaction";
 
 const notFood: BankClassification = { category: null, label: null, is_food: false };
@@ -49,5 +50,38 @@ describe("reclassify", () => {
       "in true",
       "out false",
     ]);
+  });
+});
+
+describe("reclassifyOpen", () => {
+  const statement = (description: string) => [
+    makeBankTransaction({ index: 0, description }),
+  ];
+  const echo = async (descriptions: string[]) =>
+    descriptions.map((category) => ({ ...notFood, category }));
+  const noOverrides = () => new Map();
+
+  it("drops the answer if another statement was opened meanwhile", async () => {
+    const guard = createLatestGuard();
+    const pending = reclassifyOpen(() => statement("old"), guard, echo, noOverrides);
+    guard.renew();
+    expect(await pending).toBeNull();
+  });
+
+  it("classifies the statement open at the call, only the latest call wins", async () => {
+    const guard = createLatestGuard();
+    let open = statement("old");
+    const older = reclassifyOpen(() => open, guard, echo, noOverrides);
+    open = statement("new");
+    const newer = reclassifyOpen(() => open, guard, echo, noOverrides);
+    expect(await older).toBeNull();
+    expect((await newer)?.transactions[0].category).toBe("new");
+  });
+
+  it("does nothing without an open statement", async () => {
+    const guard = createLatestGuard();
+    const running = guard.capture();
+    expect(await reclassifyOpen(() => null, guard, echo, noOverrides)).toBeNull();
+    expect(running()).toBe(true);
   });
 });
