@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { BookmarkPlus } from "lucide-react";
 import type { BankTransaction } from "../api";
+import { bankRowId } from "../bankCategories";
 import { formatDate, formatEuro } from "../format";
 
 interface BankBookingRowProps {
@@ -29,7 +30,11 @@ function BankBookingRow({
 }: BankBookingRowProps) {
   const Container = onToggle ? "label" : "div";
   return (
-    <li>
+    <li
+      id={bankRowId(transaction.index)}
+      tabIndex={-1}
+      className="rounded-xl outline-none focus:ring-2 focus:ring-emerald-500"
+    >
       <Container
         className={`flex items-start gap-3 rounded-xl border px-3 py-3 transition ${
           onToggle ? "cursor-pointer" : ""

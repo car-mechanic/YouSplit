@@ -100,6 +100,11 @@ export function bookingTitle(transaction: BankTransaction): string {
   return (cleaned || transaction.description).slice(0, 60);
 }
 
+/** DOM id of a whole row (the view focuses it after a rule moved it). */
+export function bankRowId(index: number): string {
+  return `bank-row-${index}`;
+}
+
 /** DOM id of a row's category dropdown (the view refocuses it after a move). */
 export function bankCategoryId(index: number): string {
   return `bank-category-${index}`;

@@ -53,6 +53,20 @@ export function groupCategory(
   return rowCategory(transaction, overrides);
 }
 
+/** Key of the income group; the NUL keeps it apart from any typed category. */
+export const INCOME_GROUP = "\0income";
+
+/** Group in which the row `index` is shown, `null` if there is no such row. */
+export function groupOfRow(
+  transactions: readonly BankTransaction[],
+  index: number,
+  overrides: CategoryOverrides,
+): string | null {
+  const row = transactions.find((t) => t.index === index);
+  if (!row) return null;
+  return row.amount >= 0 ? INCOME_GROUP : groupCategory(row, overrides);
+}
+
 /**
  * Expenses by category: food first (always present, even if empty), then the
  * categories in the order of `categories`, then others (known only from a

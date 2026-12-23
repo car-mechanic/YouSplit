@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   canSelectAll,
   groupExpenses,
+  groupOfRow,
+  INCOME_GROUP,
   isAllSelected,
   selectAll,
   sumCents,
@@ -9,7 +11,12 @@ import {
 } from "./bankGroups";
 import { overrideByHand } from "./bankOverrides";
 import type { CategoryOverrides } from "./bankOverrides";
-import { DEFAULT_CATEGORIES, UNCATEGORIZED } from "./categories";
+import {
+  DEFAULT_CATEGORIES,
+  FALLBACK_CATEGORY,
+  RULE_CATEGORY_IGNORE,
+  UNCATEGORIZED,
+} from "./categories";
 import { applyClassifications } from "./merchantRules";
 import { makeBankTransaction } from "./testBankTransaction";
 
@@ -129,5 +136,33 @@ describe("selecting a whole group", () => {
   it("offers nothing for a group of duplicates", () => {
     expect(canSelectAll([rows[1]])).toBe(false);
     expect(isAllSelected([rows[1]], new Set([2]))).toBe(false);
+  });
+});
+
+describe("groupOfRow", () => {
+  const rows = [
+    row({ index: 3, category: RULE_CATEGORY_IGNORE }),
+    row({ index: 4 }),
+    row({ index: 5, amount: 20 }),
+  ];
+
+  it("finds the group a rule moved the row to", () => {
+    expect(groupOfRow(rows, 3, none)).toBe(FALLBACK_CATEGORY);
+    expect(groupOfRow(rows, 4, none)).toBe(UNCATEGORIZED);
+    expect(groupOfRow(rows, 4, overrideByHand(none, 4, "Freizeit"))).toBe(
+      "Freizeit",
+    );
+    expect(groupOfRow(rows, 5, none)).toBe(INCOME_GROUP);
+  });
+
+  it("knows no group for a missing row", () => {
+    expect(groupOfRow(rows, 9, none)).toBeNull();
+  });
+
+  it("names a group that is really shown", () => {
+    const shown = groupExpenses(rows, none, []).find((g) =>
+      g.rows.some((r) => r.index === 3),
+    );
+    expect(shown?.category).toBe(groupOfRow(rows, 3, none));
   });
 });

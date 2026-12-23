@@ -24,6 +24,7 @@ import type {
 } from "../api";
 import {
   bankCategoryId,
+  bankRowId,
   bookingTitle,
   canRememberMerchant,
   importCategoryOptions,
@@ -34,6 +35,8 @@ import {
 import {
   canSelectAll,
   groupExpenses,
+  groupOfRow,
+  INCOME_GROUP,
   isAllSelected,
   selectAll,
   sumCents,
@@ -47,7 +50,6 @@ import {
   categoryLabel,
   FALLBACK_CATEGORY,
   RULE_CATEGORY_FOOD,
-  RULE_CATEGORY_IGNORE,
   SALARY_CATEGORY,
   UNCATEGORIZED,
 } from "../categories";
@@ -68,8 +70,6 @@ import StatementDropzone from "./StatementDropzone";
 // Sentinel-Wert des Dropdowns für "Neue Person hinzufügen …"
 const NEW_PAYER = "__new__";
 
-// Key of the income group; the NUL keeps it apart from any typed category.
-const INCOME_GROUP = "\0income";
 const INITIAL_OPEN_GROUPS: ReadonlySet<string> = new Set([RULE_CATEGORY_FOOD]);
 
 const inputClass =
@@ -135,6 +135,8 @@ function BankStatementView({
   const [rulesGuard] = useState(createLatestGuard);
   const [openGroups, setOpenGroups] =
     useState<ReadonlySet<string>>(INITIAL_OPEN_GROUPS);
+  // Row to focus after the next render; a new object focuses it again.
+  const [focusRow, setFocusRow] = useState<{ index: number } | null>(null);
   const [result, setResult] = useState<{
     created: number;
     total: number;
@@ -164,6 +166,10 @@ function BankStatementView({
       cancelled = true;
     };
   }, [listId]);
+
+  useEffect(() => {
+    if (focusRow) document.getElementById(bankRowId(focusRow.index))?.focus();
+  }, [focusRow]);
 
   // Bekannte Personen der Liste (Zahler und Mit-Esser, wie im Kassensturz)
   const knownPersons = useMemo(
@@ -294,6 +300,16 @@ function BankStatementView({
     setOpenGroups((current) => new Set(current).add(category));
   }
 
+  /** Open the group the row is in now, after a rule may have moved it. */
+  function showGroupOfRow(index: number) {
+    const group = groupOfRow(
+      latestPreview.current?.transactions ?? [],
+      index,
+      latestOverrides.current,
+    );
+    if (group !== null) showGroup(group);
+  }
+
   function toggleGroup(category: string) {
     setOpenGroups((current) => {
       const next = new Set(current);
@@ -319,6 +335,8 @@ function BankStatementView({
 
   /** The default category is what the user just decided for this row. */
   function openRemember(transaction: BankTransaction) {
+    // The running save closes its form and focuses its row at the end.
+    if (rememberBusy) return;
     setRememberError(null);
     setRemember({
       index: transaction.index,
@@ -402,12 +420,15 @@ function BankStatementView({
     updateOverrides((current) =>
       overrideByRule(current, isIncome ? null : remember.index, saved),
     );
-    if (saved.category !== RULE_CATEGORY_IGNORE && !isIncome) {
-      showGroup(saved.category);
-    }
+    // The override may move the row before the answer does; the form in it has
+    // to stay visible, also for an error.
+    showGroupOfRow(remember.index);
     try {
       await refreshPreview();
-      if (isSameStatement()) setRemember(null);
+      if (!isSameStatement()) return;
+      showGroupOfRow(remember.index);
+      setRemember(null);
+      setFocusRow({ index: remember.index });
     } catch (err) {
       if (!isSameStatement()) return;
       setRememberError(
