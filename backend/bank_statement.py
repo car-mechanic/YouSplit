@@ -692,7 +692,7 @@ class MerchantEntry:
     # "LANDFLEISCHEREI"); False = nur als ganzes Wort/ganze Wortfolge.
     substring: bool = False
     # True = also fits other trades ("GO ASIA" is a grocery chain and part of
-    # travel agency names), so the entry yields to the non-food words.
+    # travel agency names), so the entry yields to _AMBIGUOUS_EXCLUDE_RE.
     ambiguous: bool = False
     # Titel der Ausgabe statt des gefundenen Worts ("YAZICI EINZELHANDELS = Rewe":
     # Franchise-Maerkte stehen im Auszug unter dem Betreiber, nicht der Kette).
@@ -943,6 +943,9 @@ _NON_FOOD_WORDS = (
     "REISEN",
     "MIETE",
 )
+# Other trades that share a name with an ambiguous ("?") merchant entry. Not the
+# lists above: a market keeps its name next to "Am Zoo" or "Am Hotel".
+_AMBIGUOUS_EXCLUDE_RE = re.compile(r"\bREISEN\b|REISEBUERO|MIETE|HAUSVERWALTUNG")
 # Booking prefixes that precede the merchant name; they must not end up in
 # the expense title.
 _LABEL_NOISE = frozenset(
@@ -1073,9 +1076,9 @@ def classify(
         )
 
     best: tuple[int, str] | None = None
-    non_food = _is_non_food(folded)
+    other_trade = _AMBIGUOUS_EXCLUDE_RE.search(folded) is not None
     for entry in load_food_merchants():
-        if entry.ambiguous and non_food:
+        if entry.ambiguous and other_trade:
             continue
         word = _match(folded, entry)
         if word is not None and (best is None or len(entry.keyword) > best[0]):
