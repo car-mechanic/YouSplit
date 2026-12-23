@@ -316,6 +316,9 @@ class ClassifyTest(unittest.TestCase):
         for text, label in (
             ("Klaas & Kock B.V. & Co. KG", "K+K"),
             ("K+K Markt 123 Musterstadt", "K+K"),
+            ("Klaas und Kock Musterstadt", "K+K"),
+            ("Go Asia GmbH", "Go Asia"),
+            ("GO ASIA 12 Musterstadt", "Go Asia"),
             ("Mix Markt 42", "Mix Markt"),
             ("tante enso Musterdorf", "Tante Enso"),
             ("CAP-Markt Musterstadt", "CAP"),
@@ -352,6 +355,10 @@ class ClassifyTest(unittest.TestCase):
             "Konsumgenossenschaft Wohnen Miete",
             "R+W GmbH Hausverwaltung",
             "Small Cap ETF Sparplan",
+            "Miete Klaas Kock",
+            "K. K. Markt 5 Hausverwaltung",
+            "Miete K. K. Markt 5",
+            "Go Asia Reisen GmbH",
         ):
             with self.subTest(text=text):
                 self.assertIsNone(classify(text).category)
@@ -600,6 +607,13 @@ class MerchantListTest(unittest.TestCase):
         self.assertEqual(
             [(e.keyword, e.substring, e.display) for e in entries],
             [("YAZICI EINZELHANDELS", False, "Rewe"), ("BAECKEREI", True, None)],
+        )
+
+    def test_question_mark_marks_an_ambiguous_entry(self) -> None:
+        entries = parse_merchant_lines(["?GO ASIA = Go Asia", "REWE"])
+        self.assertEqual(
+            [(e.keyword, e.ambiguous) for e in entries],
+            [("GO ASIA", True), ("REWE", False)],
         )
 
     def test_mitgelieferte_datei_ist_sauber(self) -> None:

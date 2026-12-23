@@ -15,6 +15,9 @@
 #                   "= Name" dahinter = Titel der Ausgabe. Für Märkte, die im
 #                   Auszug unter dem Betreiber stehen (Rewe-Franchise).
 #                   Ohne "= Name" ist der Titel das gefundene Wort.
+#   ?GO ASIA        Fragezeichen davor = mehrdeutig: zählt nicht, wenn die
+#                   Buchung nach etwas anderem aussieht ("GO ASIA REISEN GMBH",
+#                   "... HAUSVERWALTUNG").
 #   # ...           Kommentar (Zeile wird ignoriert)
 #
 # Tipp: Nimm den Namen so, wie er im Kontoauszug steht (Buchungstext ansehen),
@@ -170,12 +173,12 @@ BUENTING
 HIT DOHLE
 TREFF 3000
 KLAAS UND KOCK = K+K                # NRW, Lower Saxony
-KLAAS KOCK = K+K                    # "Klaas & Kock"
-K K MARKT = K+K                     # "K+K Markt"
+KLAAS KOCK B V = K+K                # "Klaas & Kock B.V.", without it a private name
+?K K MARKT = K+K                    # "K+K Markt", but also "K. K., Markt 5"
 MIX MARKT = Mix Markt
 TANTE ENSO = Tante Enso             # village stores
 MYENSO = Tante Enso
-GO ASIA = Go Asia
+?GO ASIA = Go Asia                  # also travel agencies
 CAP MARKT = CAP                     # "Cap" alone is too common
 GEORG JOS KAES = V-Markt            # "V MARKT" would also hit "e.V. Markt 3"
 SUPERMAERKTE NORD = sky             # plural, so *SUPERMARKT does not match

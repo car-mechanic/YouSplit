@@ -674,6 +674,9 @@ class MerchantEntry:
     # True = auch als Teil eines laengeren Worts treffen ("*FLEISCHEREI" findet
     # "LANDFLEISCHEREI"); False = nur als ganzes Wort/ganze Wortfolge.
     substring: bool = False
+    # True = also fits other trades ("GO ASIA" is a grocery chain and part of
+    # travel agency names), so the entry yields to the non-food words.
+    ambiguous: bool = False
     # Titel der Ausgabe statt des gefundenen Worts ("YAZICI EINZELHANDELS = Rewe":
     # Franchise-Maerkte stehen im Auszug unter dem Betreiber, nicht der Kette).
     display: str | None = None
@@ -683,7 +686,8 @@ def parse_merchant_lines(lines: list[str]) -> list[MerchantEntry]:
     """Liest die Zeilen der Haendlerliste (``food_merchants.txt``).
 
     ``#`` leitet einen Kommentar ein (auch am Zeilenende), leere Zeilen werden
-    ignoriert, ein fuehrender ``*`` markiert einen Teilwort-Treffer, ``= Name``
+    ignoriert, ein fuehrender ``*`` markiert einen Teilwort-Treffer, ein
+    fuehrendes ``?`` einen mehrdeutigen Eintrag (``ambiguous``), ``= Name``
     am Ende setzt den Anzeigenamen. Doppelte Eintraege werden verworfen.
     """
     entries: list[MerchantEntry] = []
@@ -694,6 +698,8 @@ def parse_merchant_lines(lines: list[str]) -> list[MerchantEntry]:
             continue
         text, _, display = text.partition("=")
         text = text.strip()
+        ambiguous = text.startswith("?")
+        text = text.lstrip("?")
         substring = text.startswith("*")
         keyword = _fold(text.lstrip("*"))
         if not keyword or (keyword, substring) in seen:
@@ -703,6 +709,7 @@ def parse_merchant_lines(lines: list[str]) -> list[MerchantEntry]:
             MerchantEntry(
                 keyword=keyword,
                 substring=substring,
+                ambiguous=ambiguous,
                 display=display.strip() or None,
             )
         )
@@ -835,6 +842,8 @@ _NON_FOOD_STEMS = (
     "SPIELZEUG",
     "MOBILFUNK",
     "BUEROBEDARF",
+    "HAUSVERWALTUNG",
+    "REISEBUERO",
     "FLORISTIK",
     # Eating out is not a grocery purchase.
     "RESTAURANT",
@@ -914,6 +923,8 @@ _NON_FOOD_WORDS = (
     "ZOO",
     "HOTEL",
     "DIGITAL",
+    "REISEN",
+    "MIETE",
 )
 # Booking prefixes that precede the merchant name; they must not end up in
 # the expense title.
@@ -1045,7 +1056,10 @@ def classify(
         )
 
     best: tuple[int, str] | None = None
+    non_food = _is_non_food(folded)
     for entry in load_food_merchants():
+        if entry.ambiguous and non_food:
+            continue
         word = _match(folded, entry)
         if word is not None and (best is None or len(entry.keyword) > best[0]):
             best = (len(entry.keyword), entry.display or _display_name(word))
