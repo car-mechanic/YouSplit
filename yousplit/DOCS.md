@@ -48,6 +48,10 @@ bleibt deshalb Port 8099 direkt erreichbar. Für den Zugriff von außen z. B.
 einen Reverse-Proxy oder Cloudflare-Tunnel auf Port 8099 setzen und dessen
 Adresse als `public_url` eintragen.
 
+**Port 8099 hat keine Anmeldung. Ist er öffentlich erreichbar, setze eine
+Zugangsschicht davor**, zum Beispiel Cloudflare Access auf dem Hostnamen des
+Tunnels. Jeder, der einen Share-Link öffnet, muss dann durch diese Anmeldung.
+
 ## Optionen
 
 - `log_level`: DEBUG, INFO, WARNING oder ERROR

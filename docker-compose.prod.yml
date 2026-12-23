@@ -1,7 +1,7 @@
 # Production setup: built frontend served by the backend, database reachable
 # only inside the Compose network, credentials from .env (see .env.example).
 #
-#   docker compose -f docker-compose.prod.yml up -d --build
+#   docker compose -p yousplit-prod -f docker-compose.prod.yml up -d --build
 
 # Own project name: production never shares containers or the database volume
 # with the development setup in the same folder.
