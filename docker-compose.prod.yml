@@ -1,0 +1,65 @@
+# Production setup: built frontend served by the backend, database reachable
+# only inside the Compose network, credentials from .env (see .env.example).
+#
+#   docker compose -f docker-compose.prod.yml up -d --build
+
+# Own project name: production never shares containers or the database volume
+# with the development setup in the same folder.
+name: yousplit-prod
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-yousplit}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-yousplit}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # $$: resolved inside the container
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+    init: true
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-yousplit}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-yousplit}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Base address for share links; empty = address in the browser
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      # Frontend and API share one origin, so no foreign origin by default
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://localhost:8000/', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Cloudflare tunnel, only with COMPOSE_PROFILES=tunnel in .env.
+  # Target in the Cloudflare dashboard (public hostname): http://app:8000
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    restart: unless-stopped
+    profiles: ["tunnel"]
+    depends_on:
+      - app
+
+volumes:
+  postgres_data:

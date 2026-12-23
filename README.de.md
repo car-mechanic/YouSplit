@@ -131,6 +131,32 @@ Ruft ein Frontend von einem anderen Host oder Port die API direkt auf, trage
 seinen Origin in `CORS_ORIGINS` ein (kommagetrennt, Standard
 `http://localhost:5173`, `*` ist nicht erlaubt).
 
+### Auf einem Server (Docker Compose, Produktion)
+
+`docker-compose.prod.yml` startet gebautes Frontend und Backend in einem
+Container. Die Datenbank ist vom Host aus nicht erreichbar, ihre Zugangsdaten
+kommen aus `.env`.
+
+```bash
+cp .env.example .env      # danach POSTGRES_PASSWORD setzen
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+YouSplit läuft dann unter http://localhost:8000 (Port: `APP_PORT`). Beim
+Cloudflare-Tunnel muss der Public Hostname auf `http://app:8000` zeigen.
+
+Die Produktionsvariante hat eine eigene, anfangs leere Datenbank. So übernimmst
+du vor dem ersten Start die Daten der Entwicklungsvariante (Bash, nicht
+PowerShell). Das ersetzt alles in der Produktionsdatenbank:
+
+```bash
+docker compose -f docker-compose.yml up -d db
+docker compose -f docker-compose.yml exec -T db pg_dump -U yousplit --no-owner --clean --if-exists yousplit > backup.sql
+docker compose -f docker-compose.prod.yml up -d --wait db
+docker compose -f docker-compose.prod.yml exec -T db psql -U yousplit -d yousplit < backup.sql
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
 ## Technik
 
 React + TypeScript (Vite, Tailwind) · FastAPI · PostgreSQL

@@ -13,7 +13,8 @@ Kontoauszug-Import für Lebensmittel, Kassensturz „wer zahlt wem wie viel“.
 - **Backend:** FastAPI + SQLAlchemy 2.0 + Pydantic v2, `backend/`
 - **DB:** PostgreSQL. Schema per `create_all`, neue Spalten über
   `database.ensure_schema_updates()` (kein Alembic).
-- **Betrieb:** Docker Compose (Entwicklung) oder Home-Assistant-Add-on
+- **Betrieb:** Docker Compose (Entwicklung: `docker-compose.yml`, Produktion:
+  `docker-compose.prod.yml` mit `.env`) oder Home-Assistant-Add-on
   (`Dockerfile.addon`, `yousplit/`), ein Container mit Postgres, Backend und
   Frontend-Build. Images baut `.github/workflows/addon-image.yml` nach GHCR.
 

@@ -1,0 +1,12 @@
+# Only for Dockerfile.prod (build context = repo root). The .dockerignore
+# files in backend/ and frontend/ do NOT apply here.
+.git
+.env
+.env.*
+**/node_modules
+**/dist
+**/__pycache__
+**/*.pyc
+**/.venv
+backend/tests
+backend;C
