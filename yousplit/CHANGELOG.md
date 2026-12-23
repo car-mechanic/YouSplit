@@ -6,6 +6,8 @@
   the purpose no longer cut off the merchant, page footers are left out and
   "40,00 -" is read as an expense. Built from the documented layout, not yet
   tested with a real Sparkasse statement.
+- More German grocery stores are recognized: regional chains such as K+K, Mix
+  Markt, Tante Enso and aktiv & irma, and more Edeka and Rewe operators.
 - Bank statement import: a dated line that may be a balance or a booking (e.g.
   "Übertrag") is now kept and reported instead of dropped. For Sparkasse
   statements a warning appears if the bookings do not add up to the closing
