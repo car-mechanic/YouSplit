@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import event  # noqa: E402
 
 import models  # noqa: E402
-from bank_statement import Booking, ParseResult  # noqa: E402
+from bank_statement import Booking, ParseResult, parse_lines  # noqa: E402
 from category_rules import CATEGORY_IGNORE  # noqa: E402
 from database import Base, SessionLocal, engine  # noqa: E402
 from routers import lists  # noqa: E402
@@ -166,6 +166,67 @@ class CategoryRulesApiTest(unittest.TestCase):
             ]
         )
         self.assertEqual([row["uncertain"] for row in rows], [False, True])
+
+    def shared_text_rows(self, *lines: str) -> list[tuple]:
+        """Rows of a statement whose last line may belong to both bookings."""
+        rows = self.parse(parse_lines(list(lines)).bookings)
+        return [
+            (row["label"], row["is_food"], row["uncertain"], row["own_description"])
+            for row in rows
+        ]
+
+    def test_food_only_in_shared_text_is_uncertain(self) -> None:
+        self.assertEqual(
+            self.shared_text_rows(
+                "01.12.2026 Lastschrift Stadtwerke 80,00",
+                "02.12. Kartenzahlung 7,00",
+                "EDEKA Musterstadt",
+            ),
+            [
+                ("Edeka", True, True, "Lastschrift Stadtwerke"),
+                ("Edeka", True, True, None),
+            ],
+        )
+        self.assertEqual(
+            self.shared_text_rows(
+                "01.08.2026 Kartenzahlung -32,49",
+                "30.07. 17.12 UHR 35,10 EUR",
+                "REWE Musterstadt",
+            )[0],
+            ("Rewe", True, True, "Kartenzahlung"),
+        )
+
+    def test_food_in_own_text_stays_certain(self) -> None:
+        for lines in (
+            ["01.12.2026 Lastschrift REWE 80,00"],
+            # Own text on a line below, before the uncertain booking
+            ["01.12.2026 Lastschrift 80,00", "REWE Markt"],
+        ):
+            with self.subTest(lines=lines):
+                rows = self.shared_text_rows(
+                    *lines, "02.12. Kartenzahlung 7,00", "EDEKA Musterstadt"
+                )
+                self.assertEqual(rows[0][1:3], (True, False))
+
+    def test_user_rule_in_shared_text_is_uncertain(self) -> None:
+        lines = (
+            "01.12.2026 Lastschrift Stadtwerke 80,00",
+            "02.12. Kartenzahlung 7,00",
+            "Hans Meier",
+        )
+        # Without a food hit nothing would be preselected.
+        self.assertEqual(self.shared_text_rows(*lines)[0][1:3], (False, False))
+        self.save("Hans Meier")
+        self.assertEqual(self.shared_text_rows(*lines)[0][1:3], (True, True))
+        self.save("Stadtwerke")
+        self.assertEqual(self.shared_text_rows(*lines)[0][1:3], (True, False))
+
+    def test_income_with_shared_text_is_not_marked(self) -> None:
+        self.save("Hans Meier")
+        rows = self.shared_text_rows(
+            "01.12.2026 Lohn 80,00+", "02.12. Kartenzahlung 7,00", "Hans Meier"
+        )
+        self.assertEqual(rows[0][1:3], (False, False))
 
     def test_saved_rule_applies_on_next_parse(self) -> None:
         before = self.parse()

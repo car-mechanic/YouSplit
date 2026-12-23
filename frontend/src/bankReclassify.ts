@@ -26,15 +26,19 @@ export async function reclassify(
   const expenseRows = transactions.filter((t) => t.amount < 0);
   const incomeRows = transactions.filter((t) => t.amount >= 0);
   const rows = [...expenseRows, ...incomeRows];
-  const results = (
-    await Promise.all([
-      classify(expenseRows.map((t) => t.description), false),
-      classify(incomeRows.map((t) => t.description), true),
-    ])
-  ).flat();
+  const sharedRows = expenseRows.filter((t) => t.own_description !== null);
+  const [ownResults, ...rowResults] = await Promise.all([
+    classify(sharedRows.map((t) => t.own_description ?? ""), false),
+    classify(expenseRows.map((t) => t.description), false),
+    classify(incomeRows.map((t) => t.description), true),
+  ]);
+  const results = rowResults.flat();
+  const ownFood = new Set(
+    sharedRows.filter((_, i) => ownResults[i]?.is_food).map((t) => t.index),
+  );
   const keep = new Set(currentOverrides().keys());
   const apply = (selected: ReadonlySet<number>) =>
-    applyClassifications(transactions, rows, results, selected, keep);
+    applyClassifications(transactions, rows, results, selected, keep, ownFood);
   return {
     transactions: apply(new Set()).transactions,
     select: (selected) => apply(selected).selected,

@@ -399,8 +399,11 @@ class BankTransaction(BaseModel):
     duplicate: bool = False
     # Vorzeichen war im PDF nicht erkennbar (wurde angenommen)
     sign_guessed: bool = False
-    # May be a balance or purpose line instead of a booking of its own
+    # May be a balance or purpose line instead of a booking of its own, or is
+    # food only because of text that may belong to the next booking
     uncertain: bool = False
+    # ``description`` without that shared text; ``None`` if nothing is shared
+    own_description: str | None = None
 
 
 class BankStatementPreview(BaseModel):

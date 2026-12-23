@@ -390,6 +390,9 @@ def parse_bank_statement(
             bank_statement.classify if is_expense else category_rules.classify_income
         )
         classification = classify(booking.description, rules)
+        # Income (refunds, salary) is never a grocery expense, not even if a
+        # rule files it as food.
+        is_food = classification.is_food and is_expense
         transactions.append(
             schemas.BankTransaction(
                 index=index,
@@ -398,15 +401,14 @@ def parse_bank_statement(
                 amount=booking.amount,
                 category=classification.category,
                 label=classification.label,
-                # Income (refunds, salary) is never a grocery expense, not
-                # even if a rule files it as food.
-                is_food=classification.is_food and is_expense,
+                is_food=is_food,
                 duplicate=is_expense
                 and booking.booking_date is not None
                 and (round(abs(booking.amount), 2), booking.booking_date)
                 in existing_keys,
                 sign_guessed=booking.sign_guessed,
-                uncertain=booking.uncertain,
+                uncertain=category_rules.is_uncertain(booking, is_food, rules),
+                own_description=booking.own_description,
             )
         )
 

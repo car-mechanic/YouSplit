@@ -121,15 +121,21 @@ export function suggestKeyword(description: string, label: string | null): strin
   return isKeywordValid(suggestion) ? suggestion : "";
 }
 
+function isPreselected(transaction: BankTransaction): boolean {
+  return transaction.is_food && !needsDeliberateTick(transaction);
+}
+
 /**
  * Merge the backend's new classification into the preview.
  *
  * `results` belong to `rows` in the same order.
- * Selection follows only rows whose food status changed: newly recognized food
- * is preselected (unless `needsDeliberateTick`), rows that are no
- * longer food are deselected. Everything the user picked by hand stays, and so
- * do former food rows in `keep` (category set by hand) unless a rule now
- * ignores them.
+ * `ownFood` holds the rows whose `own_description` alone is food; without it
+ * a food row with shared text is uncertain (mirrors `is_uncertain` in the backend).
+ * Selection follows only rows whose status changed: rows that became food
+ * the app may tick (see `needsDeliberateTick`) are preselected, rows that no
+ * longer are food or lost that status are deselected. Everything the user
+ * picked by hand stays, and so do deselected rows in `keep` (category set by
+ * hand) unless a rule now ignores them.
  */
 export function applyClassifications(
   transactions: BankTransaction[],
@@ -137,6 +143,7 @@ export function applyClassifications(
   results: BankClassification[],
   selected: ReadonlySet<number>,
   keep: ReadonlySet<number> = new Set(),
+  ownFood: ReadonlySet<number> = new Set(),
 ): { transactions: BankTransaction[]; selected: Set<number> } {
   const byIndex = new Map<number, BankClassification>();
   rows.forEach((row, position) => {
@@ -149,20 +156,25 @@ export function applyClassifications(
     const result = byIndex.get(transaction.index);
     if (!result) return transaction;
     const isFood = result.is_food && transaction.amount < 0;
-    if (isFood !== transaction.is_food) {
-      if (isFood && !needsDeliberateTick(transaction)) {
-        nextSelected.add(transaction.index);
-      }
-      const kept =
-        keep.has(transaction.index) && result.category !== RULE_CATEGORY_IGNORE;
-      if (!isFood && !kept) nextSelected.delete(transaction.index);
-    }
-    return {
+    const updated: BankTransaction = {
       ...transaction,
       category: result.category,
       label: result.label,
       is_food: isFood,
+      uncertain:
+        transaction.own_description === null
+          ? transaction.uncertain
+          : isFood && !ownFood.has(transaction.index),
     };
+    const wasPreselected = isPreselected(transaction);
+    if (isPreselected(updated)) {
+      if (!wasPreselected) nextSelected.add(transaction.index);
+    } else if (wasPreselected || (transaction.is_food && !isFood)) {
+      const kept =
+        keep.has(transaction.index) && result.category !== RULE_CATEGORY_IGNORE;
+      if (!kept) nextSelected.delete(transaction.index);
+    }
+    return updated;
   });
   return { transactions: next, selected: nextSelected };
 }

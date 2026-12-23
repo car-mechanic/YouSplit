@@ -15,6 +15,7 @@ export function makeBankTransaction(
     duplicate: false,
     sign_guessed: false,
     uncertain: false,
+    own_description: null,
     ...overrides,
   };
 }

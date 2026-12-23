@@ -93,6 +93,22 @@ def classify_income(
     return bank_statement.Classification(category=None, label=None)
 
 
+def is_uncertain(
+    booking: bank_statement.Booking,
+    is_food: bool,
+    rules: bank_statement.PreparedRules,
+) -> bool:
+    """Must the user confirm this booking before it is imported as food?
+
+    True for what the parser marked, and if only text shared with the next
+    booking makes it food: "EDEKA" below both may name the other purchase.
+    ``applyClassifications`` in the frontend does the same after a rule changed.
+    """
+    if not is_food or booking.own_description is None:
+        return booking.uncertain
+    return not bank_statement.classify(booking.own_description, rules).is_food
+
+
 def upsert_rule(
     db: Session, list_id: uuid.UUID, raw_keyword: str, category: str
 ) -> tuple[models.CategoryRule, bool]:

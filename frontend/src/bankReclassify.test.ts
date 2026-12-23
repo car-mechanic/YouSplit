@@ -53,6 +53,69 @@ describe("reclassify", () => {
   });
 });
 
+describe("reclassify with text shared between two bookings", () => {
+  const shared = {
+    index: 0,
+    amount: -80,
+    description: "Stadtwerke Hans Meier",
+    own_description: "Stadtwerke",
+  };
+  const food = { category: "Lebensmittel", label: null, is_food: true };
+  /** Backend whose only food rule is `keyword`. */
+  const foodRule = (keyword: string) => async (descriptions: string[]) =>
+    descriptions.map((text) => (text.includes(keyword) ? food : notFood));
+  const run = async (
+    row: Parameters<typeof makeBankTransaction>[0],
+    keyword: string,
+    ticked: number[] = [],
+    overrides: CategoryOverrides = new Map(),
+  ) => {
+    const { transactions, select } = await reclassify(
+      [makeBankTransaction({ ...shared, ...row })],
+      foodRule(keyword),
+      () => overrides,
+    );
+    const { is_food, uncertain } = transactions[0];
+    return { is_food, uncertain, selected: [...select(new Set(ticked))] };
+  };
+
+  it("does not preselect food found only in the shared text", async () => {
+    expect(await run({}, "Hans Meier")).toEqual({
+      is_food: true,
+      uncertain: true,
+      selected: [],
+    });
+  });
+
+  it("preselects food found in the own text, also if it was uncertain", async () => {
+    const certain = { is_food: true, uncertain: false, selected: [0] };
+    expect(await run({}, "Stadtwerke")).toEqual(certain);
+    const before = { ...food, uncertain: true };
+    expect(await run(before, "Stadtwerke")).toEqual(certain);
+  });
+
+  it("unticks a row that loses its own hit, unless the user set its category", async () => {
+    expect((await run(food, "Hans Meier", [0])).selected).toEqual([]);
+    const byHand = overrideByHand(new Map(), 0, "Freizeit");
+    expect((await run(food, "Hans Meier", [0], byHand)).selected).toEqual([0]);
+  });
+
+  it("keeps the tick the user set on an uncertain row", async () => {
+    const before = { ...food, uncertain: true };
+    expect((await run(before, "Hans Meier", [0])).selected).toEqual([0]);
+  });
+
+  it("clears the mark when the shared hit is gone", async () => {
+    const before = { ...food, uncertain: true };
+    expect((await run(before, "nothing")).uncertain).toBe(false);
+  });
+
+  it("keeps a row uncertain that the parser marked", async () => {
+    const row = { own_description: null, uncertain: true };
+    expect((await run(row, "Stadtwerke")).uncertain).toBe(true);
+  });
+});
+
 describe("reclassifyOpen", () => {
   const statement = (description: string) => [
     makeBankTransaction({ index: 0, description }),

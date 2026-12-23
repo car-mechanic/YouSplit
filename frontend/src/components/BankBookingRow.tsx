@@ -83,7 +83,9 @@ function BankBookingRow({
           {transaction.uncertain && (
             <span className="mr-1 mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
               <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-              Vielleicht keine eigene Buchung
+              {transaction.own_description === null
+                ? "Vielleicht keine eigene Buchung"
+                : "Händler gehört vielleicht zur nächsten Buchung"}
             </span>
           )}
         </span>

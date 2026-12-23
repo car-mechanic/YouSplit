@@ -97,6 +97,9 @@ class Booking:
     sign_guessed: bool = False
     # May be a balance or purpose line; kept and reported in the warnings.
     uncertain: bool = False
+    # ``description`` without the lines that may belong to the next booking
+    # instead; ``None`` if there are none or the booking is uncertain anyway.
+    own_description: str | None = None
 
 
 @dataclass
@@ -367,12 +370,15 @@ class _Block:
     extra_amount: tuple[int, re.Match[str]] | None = None
     # Set if this block may be purpose text of that booking
     purpose_of: "_Block | None" = None
+    # Lines of ``extra`` that were printed below such a block
+    shared_lines: set[int] = field(default_factory=set)
 
     def add_text(self, line: str) -> None:
         """Add an undated line, also to the booking this block may belong to:
         otherwise a purchase loses the merchant printed below."""
         self.extra.append(line)
         if self.purpose_of is not None:
+            self.purpose_of.shared_lines.add(len(self.purpose_of.extra))
             self.purpose_of.extra.append(line)
 
     def find_amount(self) -> re.Match[str] | None:
@@ -563,6 +569,14 @@ def parse_lines(lines: list[str]) -> ParseResult:
             skipped_without_amount += 1
             continue
 
+        own_description = None
+        if block.shared_lines and not block.uncertain:
+            own_lines = [
+                line
+                for index, line in enumerate(block.extra)
+                if index not in block.shared_lines
+            ]
+            own_description = _normalize(" ".join(description_parts + own_lines))
         description_parts.extend(block.extra)
         description = _normalize(" ".join(description_parts))
         amount, is_expense = parse_amount(match)
@@ -589,6 +603,7 @@ def parse_lines(lines: list[str]) -> ParseResult:
                 amount=-abs(amount) if is_expense else abs(amount),
                 sign_guessed=guessed,
                 uncertain=block.uncertain,
+                own_description=own_description,
             )
         )
 
