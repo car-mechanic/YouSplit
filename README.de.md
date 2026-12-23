@@ -73,8 +73,26 @@ Nur bei Ausgaben in einer Fremdwährung fragt YouSplit den aktuellen
 Wechselkurs bei [Frankfurter](https://www.frankfurter.app) ab. Dabei wird nur
 die Währung übertragen (zum Beispiel „USD“), keine Beträge und keine Namen.
 
-**Wichtig:** Wer den Link zu einer Liste hat, kann sie ansehen und bearbeiten.
-Gib den Link also nur an Leute, die mitrechnen sollen.
+### Wer eine Liste öffnen kann
+
+**Der Link ist der Schlüssel.** Wer den Link zu einer Liste hat, kann sie
+ansehen, ändern und löschen. Gib ihn nur an Leute, die mitrechnen sollen.
+
+Das ist bewusst so entschieden, weil YouSplit ohne Konten auskommt:
+
+- **Keine PIN und keine Nur-Lese-Links.** Alle Beteiligten tragen Ausgaben ein,
+  und eine PIN würde meist zusammen mit dem Link weitergegeben.
+- **Kein Rate-Limiting gegen Erraten.** Der Link enthält eine zufällige UUID
+  (Version 4, 122 zufällige Bits). Sie zu erraten ist auch ohne Limit nicht
+  realistisch. Gegen einen weitergegebenen Link hilft ein Limit ebenso wenig.
+- **Ein Link lässt sich nicht sperren.** Gerät er an die Falschen, hilft nur,
+  eine neue Liste anzulegen und die alte zu löschen.
+
+**Ist YouSplit aus dem Internet erreichbar, setze eine Anmeldung davor**, zum
+Beispiel Cloudflare Access auf dem Hostnamen des Tunnels. Jeder, der einen
+Share-Link öffnet, muss dann durch diese Anmeldung. Ohne sie kann außerdem
+jeder auf deinem Server Listen anlegen. Gib Port 8099 des Add-ons nicht ins
+Internet frei, zum Beispiel per Portfreigabe im Router.
 
 ## Installation
 
@@ -87,8 +105,10 @@ Gib den Link also nur an Leute, die mitrechnen sollen.
 5. Optional: auf der Add-on-Seite **„In Seitenleiste anzeigen“** einschalten.
 
 Share-Links müssen ohne Home-Assistant-Login funktionieren. Deshalb bleibt
-Port 8099 zusätzlich erreichbar. Trag dessen öffentliche Adresse in der
-Add-on-Konfiguration als `public_url` ein, dann kopiert „Link kopieren“ diese Adresse.
+Port 8099 im Heimnetz zusätzlich erreichbar. Trag die Adresse für Share-Links in
+der Add-on-Konfiguration als `public_url` ein, dann kopiert „Link kopieren“ diese
+Adresse. Für den Zugriff von außen siehe
+[Wer eine Liste öffnen kann](#wer-eine-liste-öffnen-kann).
 
 Deine Daten sind automatisch in den Home-Assistant-Backups enthalten.
 Mehr dazu: [`yousplit/DOCS.md`](yousplit/DOCS.md)

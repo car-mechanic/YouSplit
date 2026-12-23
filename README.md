@@ -88,8 +88,26 @@ Only for expenses in a foreign currency does YouSplit fetch the current
 exchange rate from [Frankfurter](https://www.frankfurter.app). Only the
 currency code is sent (for example "USD"), no amounts and no names.
 
-**Important:** Anyone who has the link to a list can view and edit it. Only
-share the link with people who are supposed to take part.
+### Who can open a list
+
+**The link is the key.** Anyone who has the link to a list can view, change and
+delete it. Only share it with people who are supposed to take part.
+
+This is a deliberate decision, because YouSplit works without accounts:
+
+- **No PIN and no read-only links.** Everyone who takes part adds expenses, and
+  a PIN would usually be passed on together with the link.
+- **No rate limiting against guessing.** The link contains a random UUID
+  (version 4, 122 random bits). Guessing one is not realistic even without a
+  limit. A limit does not help against a leaked link either.
+- **A link cannot be revoked.** If it reaches the wrong people, the only remedy
+  is to create a new list and delete the old one.
+
+**If YouSplit is reachable from the internet, put a login in front of it**, for
+example Cloudflare Access on the tunnel's hostname. Everyone who opens a share
+link then has to pass that login. Without it, anyone can also create lists on
+your server. Do not open the add-on's port 8099 to the internet, for example
+through port forwarding in the router.
 
 ## Installation
 
@@ -102,8 +120,10 @@ share the link with people who are supposed to take part.
 5. Optional: turn on **"Show in sidebar"** on the add-on page.
 
 Share links need to work without a Home Assistant login. That is why port
-8099 stays reachable as well. Enter its public address as `public_url` in
-the add-on configuration, so "copy link" hands out that address.
+8099 stays reachable in your home network as well. Enter the address for share
+links as `public_url` in the add-on configuration, so "copy link" hands out that
+address. For access from outside, see
+[Who can open a list](#who-can-open-a-list).
 
 Your data is automatically included in Home Assistant backups.
 More details: [`yousplit/DOCS.md`](yousplit/DOCS.md) (German)
