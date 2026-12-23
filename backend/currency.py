@@ -32,6 +32,9 @@ MAIN_CURRENCIES = ("EUR", "USD", "CHF", "GBP")
 # Weitere europäische Währungen (Frankfurter-kompatibel): Skandinavien, Mittel-
 # und Osteuropa sowie Island.
 MORE_CURRENCIES = ("SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "BGN", "ISK")
+# Bulgaria joined the euro on 2026-01-01 at 1 EUR = 1.95583 BGN (irrevocable).
+# The API dropped BGN, but existing expenses in BGN must stay editable.
+FIXED_RATES = {"BGN": 1 / 1.95583}
 SUPPORTED_CURRENCIES = MAIN_CURRENCIES + MORE_CURRENCIES
 
 # Kurs-API antwortet üblicherweise in <1 s — kein minutenlanges Warten wie bei
@@ -47,6 +50,7 @@ async def get_exchange_rate(currency: str) -> float:
     """Liefert den Tageskurs: wie viele **EUR** ist 1 Einheit von ``currency`` wert.
 
     - ``EUR`` → ``1.0`` (kein API-Aufruf nötig).
+    - ``FIXED_RATES`` → fixed euro conversion rate (no API call either).
     - Sonst: Frankfurter-Abruf ``from={currency}&to=EUR`` und Rückgabe von
       ``rates.EUR``.
 
@@ -57,6 +61,8 @@ async def get_exchange_rate(currency: str) -> float:
     code = currency.strip().upper()
     if code == BASE_CURRENCY:
         return 1.0
+    if code in FIXED_RATES:
+        return FIXED_RATES[code]
 
     try:
         # follow_redirects: api.frankfurter.app antwortet mit 301 auf die neue

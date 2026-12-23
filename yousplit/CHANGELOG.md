@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Expenses in Bulgarian lev (BGN) can be saved again. The rate service dropped
+  the currency when Bulgaria joined the euro; the fixed rate is used now.
 - The API no longer accepts cross-origin requests from `http://localhost:5173`.
   The add-on serves frontend and API from one origin and needs no CORS.
 

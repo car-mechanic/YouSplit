@@ -99,6 +99,13 @@ class ExchangeRateTest(unittest.TestCase):
 
         self.assertEqual(fetch("USD", handler), 0.92)
 
+    def test_bgn_uses_the_fixed_euro_rate_without_api_call(self) -> None:
+        # The live API answers 404 for BGN since Bulgaria joined the euro.
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(404, json={"message": "not found"})
+
+        self.assertAlmostEqual(fetch("bgn", handler) * 1.95583, 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()
