@@ -17,7 +17,7 @@ AMOUNT_RE = re.compile(
     r"(?P<lead>[+-]?)"
     r"(?P<int>\d{1,3}(?:\.\d{3})+|\d+),(?P<dec>\d{2})(?!\d)"
     r"(?P<trail>[+-]|\s?[SH](?![A-Za-z0-9])"
-    r"|\s[+-](?=\s*(?:(?:EUR|€)\s*)?$|\s+\d[\d.]*,\d{2}))?"
+    r"|\s[+-](?=\s*(?:(?:EUR|€)\s*)?$|\s+(?:(?:EUR|€)\s*)?\d[\d.]*,\d{2}))?"
     r"(?:\s?(?P<currency>EUR|€))?"
 )
 
@@ -35,10 +35,10 @@ def parse_amount(match: re.Match[str]) -> tuple[float, bool | None]:
     return value, None
 
 
-def is_signed_amount(lines: list[str]) -> bool:
-    """Does the given next line hold nothing but an amount with a sign?"""
+def amount_alone(lines: list[str]) -> tuple[float, bool | None] | None:
+    """``parse_amount`` of the given next line if it holds nothing else."""
     match = AMOUNT_RE.fullmatch(lines[0].strip()) if lines else None
-    return match is not None and parse_amount(match)[1] is not None
+    return parse_amount(match) if match else None
 
 
 # --- Balance lines and page furniture ----------------------------------------
@@ -65,8 +65,11 @@ _TAIL_TOKEN_RE = re.compile(
 )
 
 _BALANCE_WORD_RE = re.compile(rf"KONTOSTAND|SALDO|{_CARRY}", re.IGNORECASE)
+# Not a _TAIL_TOKEN_RE: "Übertrag auf Girokonto" is a transfer.
+_BALANCE_SUFFIX = r"(?:\s+(?:ZU IHREN (?:GUNSTEN|LASTEN)|GIROKONTO)\b)?"
 _BALANCE_START_RE = re.compile(
-    rf"(?:{_AGE}\s+)?KONTOSTAND\b|{_AGE}\s+{_SALDO}\b", re.IGNORECASE
+    rf"(?:(?:{_AGE}\s+)?KONTOSTAND|{_AGE}\s+{_SALDO})\b{_BALANCE_SUFFIX}",
+    re.IGNORECASE,
 )
 _BARE_SALDO_RE = re.compile(rf"{_SALDO}\b", re.IGNORECASE)
 _CARRY_OVER_RE = re.compile(rf"{_CARRY}\b", re.IGNORECASE)

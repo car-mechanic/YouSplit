@@ -1,7 +1,8 @@
 """A dated line with an amount must never vanish without a trace.
 
 Every such line is a booking of its own or repeats the amount of the booking it
-is attached to. All data is made up.
+is attached to. A printed sign is kept, and nothing else becomes a booking. All
+data is made up.
 """
 
 import os
@@ -9,10 +10,12 @@ import random
 import sys
 import time
 import unittest
+from dataclasses import dataclass, field
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from bank_statement import parse_lines  # noqa: E402
+from statement_lines import AMOUNT_RE  # noqa: E402
 
 # Few amounts, so that equal neighbours are common.
 AMOUNTS = ("5,00", "7,00", "32,49", "1.500,00")
@@ -41,51 +44,99 @@ UNDATED = (
 )
 
 
-def _dated_line(rng: random.Random, token: str, balance_column: bool) -> tuple[str, str]:
-    """One dated line with an amount, and that amount."""
+# Printed form of an amount and the sign it stands for (None = no sign).
+PRINTED = (
+    ("{}", None),
+    ("{}", None),
+    ("-{}", -1),
+    ("{}-", -1),
+    ("{} -", -1),
+    ("+{}", 1),
+    ("{} S", -1),
+    ("{} H", 1),
+)
+
+
+@dataclass
+class _Expected:
+    amount: float
+    sign: int | None
+
+
+@dataclass
+class _Statement:
+    lines: list[str] = field(default_factory=list)
+    # By the token printed in the dated line
+    bookings: dict[str, _Expected] = field(default_factory=dict)
+    # Dated lines without an amount, followed by undated text with one
+    surplus: int = 0
+
+
+def _dated_lines(
+    rng: random.Random, token: str, balance_column: bool
+) -> tuple[list[str], _Expected]:
+    """A dated line whose amount is on the same or on the next line."""
     year = rng.choice(("", "2026", "26"))
     value_date = rng.choice(("", "", f" 02.08.{year}"))
     clock = rng.choice(("", "", " 17.12 UHR", " 08:15 Uhr", " um 09:30:10 Uhr"))
     amount = rng.choice(AMOUNTS)
-    printed = rng.choice(("{}", "{}", "-{}", "{}-", "{} -", "+{}", "{} S", "{} H"))
-    currency = rng.choice(("", " EUR"))
-    line = (
+    form, sign = rng.choice(PRINTED)
+    printed = form.format(amount) + rng.choice(("", " EUR"))
+    text = (
         f"{rng.randint(1, 28):02}.08.{year}{value_date}{clock} "
-        f"{rng.choice(WORDS)} {token} {printed.format(amount)}{currency}"
+        f"{rng.choice(WORDS)} {token}"
     )
+    expected = _Expected(float(amount.replace(".", "").replace(",", ".")), sign)
+    if rng.random() < 0.25:
+        return [text, printed], expected
+    line = f"{text} {printed}"
     if balance_column and rng.random() < 0.8:
         line += " 1.234,56"
-    return line, amount
+    return [line], expected
 
 
-def _statement(rng: random.Random) -> tuple[list[str], dict[str, str]]:
+def _statement(rng: random.Random) -> _Statement:
     balance_column = rng.random() < 0.2
-    lines = ["Datum Text Betrag Saldo"] if balance_column else []
-    amounts: dict[str, str] = {}
+    result = _Statement(["Datum Text Betrag Saldo"] if balance_column else [])
+    open_dates = False
     for number in range(rng.randint(2, 9)):
         kind = rng.random()
         if kind < 0.65:
             token = f"T{number}X"
-            line, amounts[token] = _dated_line(rng, token, balance_column)
-            lines.append(line)
+            lines, result.bookings[token] = _dated_lines(rng, token, balance_column)
+            result.lines += lines
+            open_dates = False
         elif kind < 0.75:
-            lines.append(f"0{rng.randint(1, 9)}.08.{rng.choice(('', '2026'))} Valuta")
+            year = rng.choice(("", "2026"))
+            result.lines.append(f"0{rng.randint(1, 9)}.08.{year} Valuta")
+            open_dates = True
         else:
-            lines.append(rng.choice(UNDATED))
-    return lines, amounts
+            line = rng.choice(UNDATED)
+            result.lines.append(line)
+            if open_dates and AMOUNT_RE.search(line):
+                result.surplus += 1
+                open_dates = False
+    return result
 
 
 class NoLossTest(unittest.TestCase):
     def test_every_dated_amount_is_kept(self) -> None:
         rng = random.Random(20260801)
         for _ in range(20_000):
-            lines, amounts = _statement(rng)
-            bookings = parse_lines(lines).bookings
-            for token, printed in amounts.items():
-                value = float(printed.replace(".", "").replace(",", "."))
-                found = [abs(b.amount) for b in bookings if token in b.description]
-                if found != [value]:
-                    self.fail(f"{token} {value} -> {found} in {lines}")
+            statement = _statement(rng)
+            bookings = parse_lines(statement.lines).bookings
+            for token, expected in statement.bookings.items():
+                found = [b for b in bookings if token in b.description]
+                if [abs(b.amount) for b in found] != [expected.amount]:
+                    self.fail(f"{token} {expected} -> {found} in {statement.lines}")
+                if (
+                    expected.sign is not None
+                    and found[0].amount != expected.sign * expected.amount
+                ):
+                    self.fail(f"sign of {token} {expected}: {found[0]} in {statement.lines}")
+            # Only a dated line may open a booking, and each only one.
+            if len(bookings) > len(statement.bookings) + statement.surplus:
+                self.fail(f"surplus booking: {bookings} in {statement.lines}")
 
     def test_uncertain_line_is_no_reference_for_the_next_bookings(self) -> None:
         result = parse_lines(

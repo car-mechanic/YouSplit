@@ -12,6 +12,9 @@
   "Übertrag") is now kept and reported instead of dropped. For Sparkasse
   statements a warning appears if the bookings do not add up to the closing
   balance.
+- Bank statement import: an amount printed alone below a dated line is no longer
+  lost, a purchase keeps the merchant printed below a card terminal line, and
+  "Neuer Saldo zu Ihren Gunsten" is no longer read as a booking.
 - Bank statement import: every ticked booking has its own category. It starts
   with the recognized one and can be changed in the preview. Bookings without a
   recognized category start with "Sonstiges" instead of "Lebensmittel".

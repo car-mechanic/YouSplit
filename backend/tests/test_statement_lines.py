@@ -130,6 +130,54 @@ class ContinuationLineTest(unittest.TestCase):
                 self.assertIn("32,49", result.warnings[0])
 
 
+class MerchantBelowTerminalLineTest(unittest.TestCase):
+    PURCHASE = "01.08.2026 Kartenzahlung -32,49"
+    TERMINAL = "30.07. 17.12 UHR 35,10 EUR"
+
+    def test_merchant_reaches_the_purchase(self) -> None:
+        for lines in (
+            [self.PURCHASE, self.TERMINAL],
+            # Several surplus lines in a row
+            [self.PURCHASE, self.TERMINAL, "30.07. 17.13 UHR 36,20 EUR"],
+            # Amount of the purchase on its own line
+            ["01.08.2026 Kartenzahlung", "-32,49", self.TERMINAL],
+        ):
+            with self.subTest(lines=lines):
+                bookings = parse_lines([*lines, "REWE Musterstadt"]).bookings
+                self.assertEqual(bookings[0].amount, -32.49)
+                self.assertEqual(
+                    bookings[0].description, "Kartenzahlung REWE Musterstadt"
+                )
+                self.assertIn("REWE", bookings[-1].description)
+                self.assertTrue(all(b.uncertain for b in bookings[1:]))
+
+    def test_text_below_the_next_certain_booking_stays_there(self) -> None:
+        bookings = parse_lines(
+            [self.PURCHASE, self.TERMINAL, "02.08.2026 Kartenzahlung -5,00", "REWE"]
+        ).bookings
+        self.assertEqual(
+            [b.description for b in bookings],
+            ["Kartenzahlung", "17.12 UHR", "Kartenzahlung REWE"],
+        )
+
+    def test_text_below_a_page_header_stays_out(self) -> None:
+        lines = [self.PURCHASE, self.TERMINAL, "Seite 1 von 2", "REWE Musterstadt"]
+        for booking in parse_lines(lines).bookings:
+            self.assertNotIn("REWE", booking.description)
+
+    def test_amount_below_does_not_become_a_second_booking(self) -> None:
+        # The first line has no amount of its own: it must not adopt the one
+        # printed below the terminal line.
+        lines = [
+            "31.07.2026 Lastschrift -1,00",
+            "Seite 1 von 2",
+            "01.08.2026 Hinweis",
+            self.TERMINAL,
+            "7,00",
+        ]
+        self.assertEqual(_amounts(lines), [-1.00, 35.10])
+
+
 class BalanceLineTest(unittest.TestCase):
     def test_dated_transfer_type_is_kept_and_reported(self) -> None:
         for text in ("Übertrag", "Übertrag auf Sparkonto", "Lastschrift Saldo Karte"):
@@ -149,12 +197,20 @@ class BalanceLineTest(unittest.TestCase):
             "Endsaldo 1.234,56",
             "Kontostand 1.234,56 +",
             "Alter Kontostand 1.234,56",
+            "Neuer Saldo zu Ihren Gunsten 1.234,56",
+            "Neuer Saldo zu Ihren Lasten 1.234,56",
+            "Kontostand Girokonto 1.234,56",
         ):
             with self.subTest(text=text):
                 self.assertEqual(
                     _amounts([f"02.08.2026 {text}", "03.08.2026 REWE -9,99"]),
                     [-9.99],
                 )
+
+    def test_transfer_to_an_account_is_no_balance_line(self) -> None:
+        for text in ("Übertrag auf Girokonto", "Saldo Girokonto", "Kontostand Abfrage"):
+            with self.subTest(text=text):
+                self.assertEqual(_amounts([f"02.08.2026 {text} -20,00"]), [-20.00])
 
     def test_balance_words_in_the_purpose_do_not_end_the_booking(self) -> None:
         for text in (
@@ -202,6 +258,29 @@ class SeparateAmountLineTest(unittest.TestCase):
         lines = ["01.08.2026 Lastschrift -1,00", "02.08.2026 Überw. beleglos", "-20,00"]
         self.assertEqual(_amounts(lines), [-1.00, -20.00])
 
+    def test_other_unsigned_amount_below_a_dated_line_is_reported(self) -> None:
+        for amount in ("500,00", "500,00 EUR"):
+            with self.subTest(amount=amount):
+                result = parse_lines(
+                    [
+                        "01.08.2026 Lastschrift REWE -32,49",
+                        "02.08.2026 Gutschrift Muster",
+                        amount,
+                    ]
+                )
+                self.assertEqual(
+                    [(b.description, b.amount, b.uncertain) for b in result.bookings],
+                    [
+                        ("Lastschrift REWE", -32.49, False),
+                        ("Gutschrift Muster", 500.00, True),
+                    ],
+                )
+                self.assertIn("500,00", result.warnings[-1])
+
+    def test_repeated_amount_below_a_value_date_opens_no_booking(self) -> None:
+        lines = ["01.08.2026 Lastschrift REWE -32,49", "02.08.2026 Valuta", "32,49"]
+        self.assertEqual(_amounts(lines), [-32.49])
+
 
 class SpacedSignTest(unittest.TestCase):
     def test_trailing_sign_after_a_space(self) -> None:
@@ -217,8 +296,10 @@ class SpacedSignTest(unittest.TestCase):
         self.assertEqual(result.warnings, [])
 
     def test_spaced_sign_before_a_balance_column(self) -> None:
-        lines = ["Datum Text Betrag Saldo", "02.08.2026 REWE 40,00 - 960,00 +"]
-        self.assertEqual(_amounts(lines), [-40.00])
+        for text in ("REWE 40,00 - 960,00 +", "REWE 40,00 - EUR 960,00"):
+            with self.subTest(text=text):
+                lines = ["Datum Text Betrag Saldo", f"02.08.2026 {text}"]
+                self.assertEqual(_amounts(lines), [-40.00])
 
     def test_dash_that_is_no_sign(self) -> None:
         for text in ("REWE 40,00 - Rechnung 7", "REWE 40,00 -1.200,00"):

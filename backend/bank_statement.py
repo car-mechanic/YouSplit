@@ -35,11 +35,11 @@ from pathlib import Path
 
 from statement_lines import (
     AMOUNT_RE,
+    amount_alone,
     balance_gap,
     drop_page_footers,
     ends_booking,
     is_dated_balance,
-    is_signed_amount,
     looks_like_purpose,
     mentions_balance,
     parse_amount,
@@ -365,6 +365,15 @@ class _Block:
     uncertain: bool = False
     # Index in ``extra`` and amount, if the first line has none
     extra_amount: tuple[int, re.Match[str]] | None = None
+    # Set if this block may be purpose text of that booking
+    purpose_of: "_Block | None" = None
+
+    def add_text(self, line: str) -> None:
+        """Add an undated line, also to the booking this block may belong to:
+        otherwise a purchase loses the merchant printed below."""
+        self.extra.append(line)
+        if self.purpose_of is not None:
+            self.purpose_of.extra.append(line)
 
     def find_amount(self) -> re.Match[str] | None:
         """Amount of the booking. Once found it is final: lines added later were
@@ -432,7 +441,7 @@ def parse_lines(lines: list[str]) -> ParseResult:
             if ends_booking(line):
                 current = None
                 continue
-            current.extra.append(line)
+            current.add_text(line)
             continue
 
         # Dated line
@@ -449,22 +458,22 @@ def parse_lines(lines: list[str]) -> ParseResult:
             continue
 
         amounts = list(AMOUNT_RE.finditer(rest))
-        if (
-            not amounts
-            and current is not None
-            and current.amount_match is not None
+        uncertain = mentions_balance(rest)
+        if not amounts and current is not None and current.amount_match is not None:
             # Older Sparkasse layout: the amount stands alone on the next line
-            and not is_signed_amount(lines[index + 1 : index + 2])
-        ):
-            # z. B. ING: zweite Zeile mit Valuta-Datum, aber ohne Betrag → Fortsetzung
-            current.extra.append(rest)
-            continue
+            below = amount_alone(lines[index + 1 : index + 2])
+            if below is None or below == (parse_amount(current.amount_match)[0], None):
+                # E.g. ING: second line with the value date but no amount
+                current.extra.append(rest)
+                continue
+            # Without a sign it may be purpose text, but it must not vanish.
+            uncertain = uncertain or below[1] is None
 
         chosen: re.Match[str] | None = None
         if amounts:
             chosen = amounts[-2] if (balance_column and len(amounts) >= 2) else amounts[-1]
 
-        uncertain = mentions_balance(rest)
+        purpose_of: _Block | None = None
         if (
             blocks
             and blocks[-1].find_amount() is not None
@@ -491,6 +500,7 @@ def parse_lines(lines: list[str]) -> ParseResult:
                     current.extra.append(line)
                     continue
                 uncertain = True
+                purpose_of = current
             elif (
                 reference.amount_match is not None
                 and chosen.group("currency")
@@ -498,6 +508,12 @@ def parse_lines(lines: list[str]) -> ParseResult:
                 and parse_amount(chosen)[1] is None
             ):
                 uncertain = True
+                purpose_of = current
+        if purpose_of is not None:
+            purpose_of = purpose_of.purpose_of or purpose_of
+            if purpose_of.find_amount() is None:
+                # It would take over the next amount, which belongs here.
+                purpose_of = None
 
         current = _Block(
             first_date=(
@@ -508,6 +524,7 @@ def parse_lines(lines: list[str]) -> ParseResult:
             first_text=rest,
             amount_match=chosen,
             uncertain=uncertain,
+            purpose_of=purpose_of,
         )
         blocks.append(current)
 
