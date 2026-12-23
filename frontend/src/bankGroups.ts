@@ -1,6 +1,6 @@
 import type { BankTransaction } from "./api";
 import { rowCategory } from "./bankCategories";
-import type { CategoryOverrides } from "./bankCategories";
+import type { CategoryOverrides } from "./bankOverrides";
 import { RULE_CATEGORY_FOOD, UNCATEGORIZED } from "./categories";
 
 /** Expenses of the bank statement preview that share a category. */

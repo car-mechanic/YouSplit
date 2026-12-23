@@ -7,11 +7,13 @@ import {
   sumCents,
   summarize,
 } from "./bankGroups";
+import { overrideByHand } from "./bankOverrides";
+import type { CategoryOverrides } from "./bankOverrides";
 import { DEFAULT_CATEGORIES, UNCATEGORIZED } from "./categories";
 import { applyClassifications } from "./merchantRules";
 import { makeBankTransaction } from "./testBankTransaction";
 
-const none = new Map<number, string>();
+const none = new Map() as CategoryOverrides;
 const row = makeBankTransaction;
 
 function shape(...args: Parameters<typeof groupExpenses>) {
@@ -60,10 +62,7 @@ describe("groupExpenses", () => {
 
   it("moves only the row whose category the user changed", () => {
     const rows = [row({ index: 0 }), row({ index: 1 }), row({ index: 2 })];
-    const overrides = new Map([
-      [1, "Haushalt"],
-      [2, "Lebensmittel"],
-    ]);
+    const overrides = overrideByHand(overrideByHand(none, 1, "Haushalt"), 2, "Lebensmittel");
     expect(shape(rows, overrides, DEFAULT_CATEGORIES)).toEqual([
       ["Lebensmittel", [2]],
       ["Haushalt", [1]],
@@ -73,7 +72,7 @@ describe("groupExpenses", () => {
 
   it("moves rows of a remembered merchant, other rows keep tick and category", () => {
     const rows = [row({ index: 0 }), row({ index: 1 }), row({ index: 2 })];
-    const overrides = new Map([[1, "Freizeit"]]);
+    const overrides = overrideByHand(none, 1, "Freizeit");
     const result = { category: "Haushalt", label: "Shop", is_food: false };
     const unknown = { category: null, label: null, is_food: false };
     const next = applyClassifications(

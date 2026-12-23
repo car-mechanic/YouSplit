@@ -8,6 +8,8 @@ import {
   rowCategory,
   startCategory,
 } from "./bankCategories";
+import { overrideByHand } from "./bankOverrides";
+import type { CategoryOverrides } from "./bankOverrides";
 import { categoryOptions, incomeCategoryOptions } from "./categories";
 import { makeBankTransaction } from "./testBankTransaction";
 import { makeExpense } from "./testExpense";
@@ -16,7 +18,7 @@ describe("startCategory", () => {
   it.each([
     ["Haushalt", "Haushalt"],
     ["Lebensmittel", "Lebensmittel"],
-    [null, "Lebensmittel"],
+    [null, "Sonstiges"],
     ["Ignorieren", "Sonstiges"],
   ])("starts a row recognized as %j with %j", (category, expected) => {
     expect(startCategory(makeBankTransaction({ category }))).toBe(expected);
@@ -41,7 +43,7 @@ describe("income", () => {
 
 describe("rowCategory", () => {
   it("prefers the choice of the user for exactly this row", () => {
-    const overrides = new Map([[1, "Freizeit"]]);
+    const overrides = overrideByHand(new Map(), 1, "Freizeit");
     const category = "Haushalt";
     expect(rowCategory(makeBankTransaction({ index: 1, category }), overrides)).toBe("Freizeit");
     expect(rowCategory(makeBankTransaction({ index: 2, category }), overrides)).toBe("Haushalt");
@@ -51,12 +53,10 @@ describe("rowCategory", () => {
 describe("importCategoryOptions", () => {
   it("adds newly entered categories once after those of the list", () => {
     const expenses = [makeExpense({ category: "Urlaub" })];
-    const overrides = new Map([
-      [1, "Garten"],
-      [2, "Garten"],
-      [3, "Urlaub"],
-      [4, "Haushalt"],
-    ]);
+    const overrides = ["Garten", "Garten", "Urlaub", "Haushalt"].reduce(
+      (current, category, index) => overrideByHand(current, index, category),
+      new Map() as CategoryOverrides,
+    );
     expect(importCategoryOptions(expenses, overrides)).toEqual([
       ...categoryOptions(expenses),
       "Garten",
@@ -65,12 +65,13 @@ describe("importCategoryOptions", () => {
 });
 
 describe("remembering a merchant", () => {
-  const none = new Map<number, string>();
-  const chosen = new Map([[0, "Freizeit"]]);
+  const none = new Map() as CategoryOverrides;
+  const chosen = overrideByHand(none, 0, "Freizeit");
   const food = { category: "Lebensmittel", is_food: true };
 
   it.each([
-    ["unknown, unticked", {}, false, none, true, "Lebensmittel"],
+    ["unknown, unticked", {}, false, none, true, "Sonstiges"],
+    ["unknown, ticked", {}, true, none, true, "Sonstiges"],
     ["unknown, ticked with a category", {}, true, chosen, true, "Freizeit"],
     ["recognized, ticked", { category: "Haushalt" }, true, none, false, "Haushalt"],
     ["recognized, unticked", { category: "Haushalt" }, false, none, false, "Haushalt"],

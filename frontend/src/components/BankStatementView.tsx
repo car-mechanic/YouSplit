@@ -40,18 +40,18 @@ import {
   summarize,
 } from "../bankGroups";
 import type { BankGroup } from "../bankGroups";
+import { overrideByHand, overrideByRule, withoutRule } from "../bankOverrides";
+import type { CategoryOverrides } from "../bankOverrides";
+import { reclassify } from "../bankReclassify";
 import {
   categoryLabel,
+  FALLBACK_CATEGORY,
   RULE_CATEGORY_FOOD,
   RULE_CATEGORY_IGNORE,
   SALARY_CATEGORY,
   UNCATEGORIZED,
 } from "../categories";
-import {
-  applyClassifications,
-  isKeywordValid,
-  suggestKeyword,
-} from "../merchantRules";
+import { isKeywordValid, suggestKeyword } from "../merchantRules";
 import { formatEuro } from "../format";
 import { collectParticipants } from "../participants";
 import { initialPayer, payerStorageKey } from "../payerStorage";
@@ -115,10 +115,14 @@ function BankStatementView({
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<BankStatementPreview | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  // Categories the user picked by hand; all other rows follow the recognition.
-  const [categoryOverrides, setCategoryOverrides] = useState<
-    ReadonlyMap<number, string>
-  >(new Map());
+  // Categories set by hand or by remembering a merchant from the row; all
+  // other rows follow the recognition.
+  const [categoryOverrides, setCategoryOverrides] = useState<CategoryOverrides>(
+    new Map(),
+  );
+  // Same value for code that continues after a request, where the state of the
+  // render is outdated. Only written by `updateOverrides`.
+  const latestOverrides = useRef(categoryOverrides);
   // Bumped by every reclassification, new file and reset. A reclassification
   // only applies its answer if it is still the latest, so a slow response
   // never lands on another statement or overwrites a newer one.
@@ -213,7 +217,7 @@ function BankStatementView({
     try {
       const parsed = await parseBankStatement(listId, file);
       setPreview(parsed);
-      setCategoryOverrides(new Map());
+      updateOverrides(() => new Map());
       // Vorauswahl: erkannte Lebensmittel, aber nichts, was es schon gibt.
       setSelected(
         new Set(
@@ -241,7 +245,7 @@ function BankStatementView({
     setStage("idle");
     setPreview(null);
     setSelected(new Set());
-    setCategoryOverrides(new Map());
+    updateOverrides(() => new Map());
     setFileName(null);
     setError(null);
     setResult(null);
@@ -256,8 +260,11 @@ function BankStatementView({
     });
   }
 
-  function chooseCategory(index: number, category: string) {
-    setCategoryOverrides((current) => new Map(current).set(index, category));
+  function updateOverrides(
+    update: (current: CategoryOverrides) => CategoryOverrides,
+  ) {
+    latestOverrides.current = update(latestOverrides.current);
+    setCategoryOverrides(latestOverrides.current);
   }
 
   function showGroup(category: string) {
@@ -278,7 +285,7 @@ function BankStatementView({
    * vanish into a collapsed group.
    */
   function moveRow(index: number, category: string) {
-    chooseCategory(index, category);
+    updateOverrides((current) => overrideByHand(current, index, category));
     showGroup(category);
     requestAnimationFrame(() =>
       document.getElementById(bankCategoryId(index))?.focus(),
@@ -312,46 +319,27 @@ function BankStatementView({
    *
    * Both updates are functional: ticks the user sets while the request runs
    * stay, and the result is dropped if the preview changed meanwhile (new
-   * file, reset or a newer reclassification). `keep` holds the rows whose
-   * category the user set by hand; they stay ticked.
+   * file, reset or a newer reclassification). Rows with an override stay
+   * ticked.
    */
-  async function refreshPreview(
-    keep: ReadonlySet<number> = new Set(categoryOverrides.keys()),
-  ): Promise<void> {
+  async function refreshPreview(): Promise<void> {
     const snapshot = preview;
     if (!snapshot) return;
-    const expenseRows = snapshot.transactions.filter((t) => t.amount < 0);
-    const rows = [...expenseRows, ...incomeRows];
     const seq = ++refreshSeq.current;
-    const results = (
-      await Promise.all([
-        classifyBankBookings(listId, expenseRows.map((t) => t.description), false),
-        classifyBankBookings(listId, incomeRows.map((t) => t.description), true),
-      ])
-    ).flat();
+    const { transactions, select } = await reclassify(
+      snapshot.transactions,
+      (descriptions, income) =>
+        classifyBankBookings(listId, descriptions, income),
+      () => latestOverrides.current,
+    );
     if (seq !== refreshSeq.current) return;
     // Only this function changes the transactions of an open preview, and
     // every older reclassification was dropped above, so the snapshot is
     // still the current preview (checked again in the updater).
-    const { transactions } = applyClassifications(
-      snapshot.transactions,
-      rows,
-      results,
-      new Set(),
-    );
     setPreview((prev) =>
       prev === snapshot ? { ...prev, transactions } : prev,
     );
-    setSelected(
-      (prev) =>
-        applyClassifications(
-          snapshot.transactions,
-          rows,
-          results,
-          prev,
-          keep,
-        ).selected,
-    );
+    setSelected(select);
   }
 
   async function handleRememberSave() {
@@ -374,18 +362,16 @@ function BankStatementView({
         a.recipient_keyword.localeCompare(b.recipient_keyword, "de"),
       ),
     );
-    const keep = new Set(categoryOverrides.keys());
     const isIncome = incomeRows.some((t) => t.index === remember.index);
     // Income is not imported and only follows the rules, so no choice per row.
+    updateOverrides((current) =>
+      overrideByRule(current, isIncome ? null : remember.index, saved),
+    );
     if (saved.category !== RULE_CATEGORY_IGNORE && !isIncome) {
-      // The user just named the category of this booking, so the row takes it
-      // even if the edited keyword does not match it.
-      chooseCategory(remember.index, saved.category);
-      keep.add(remember.index);
       showGroup(saved.category);
     }
     try {
-      await refreshPreview(keep);
+      await refreshPreview();
       setRemember(null);
     } catch (err) {
       setRememberError(
@@ -405,6 +391,7 @@ function BankStatementView({
       return;
     }
     setRules((current) => current.filter((r) => r.id !== rule.id));
+    updateOverrides((current) => withoutRule(current, rule.id));
     try {
       await refreshPreview();
     } catch (err) {
@@ -537,7 +524,7 @@ function BankStatementView({
         )}
         {category === UNCATEGORIZED && (
           <li className="text-xs text-gray-500">
-            Angehakte Buchungen starten mit der Kategorie „{RULE_CATEGORY_FOOD}“.
+            Angehakte Buchungen starten mit der Kategorie „{FALLBACK_CATEGORY}“.
             Prüfe sie vor dem Import.
           </li>
         )}

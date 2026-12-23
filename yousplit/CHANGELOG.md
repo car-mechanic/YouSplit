@@ -2,9 +2,13 @@
 
 ## Unreleased
 - Bank statement import: every ticked booking has its own category. It starts
-  with the recognized one and can be changed in the preview.
+  with the recognized one and can be changed in the preview. Bookings without a
+  recognized category start with "Sonstiges" instead of "Lebensmittel".
 - Remembered merchants work with every category, not only groceries. Example:
   "Stadtwerke" as "Haushalt". Only groceries are ticked automatically.
+  Deleting a merchant also resets the category it gave the booking it was
+  remembered from. Categories picked by hand stay.
+- A category picked while a merchant is being saved no longer loses its tick.
 - The import preview groups expenses by category, each with count, sum and
   "Alle auswählen". Groceries come first and are expanded, possible duplicates
   are never ticked by "Alle auswählen".
