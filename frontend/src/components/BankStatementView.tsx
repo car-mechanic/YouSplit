@@ -38,6 +38,7 @@ import {
   groupOfRow,
   INCOME_GROUP,
   isAllSelected,
+  preselected,
   selectAll,
   sumCents,
   summarize,
@@ -241,14 +242,7 @@ function BankStatementView({
       const parsed = await parseBankStatement(listId, file);
       updatePreview(parsed);
       updateOverrides(() => new Map());
-      // Vorauswahl: erkannte Lebensmittel, aber nichts, was es schon gibt.
-      setSelected(
-        new Set(
-          parsed.transactions
-            .filter((t) => t.amount < 0 && t.is_food && !t.duplicate)
-            .map((t) => t.index),
-        ),
-      );
+      setSelected(preselected(parsed.transactions));
       setOpenGroups(INITIAL_OPEN_GROUPS);
       setStage("preview");
     } catch (err) {

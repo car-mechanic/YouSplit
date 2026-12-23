@@ -157,6 +157,16 @@ class CategoryRulesApiTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         return response.json()["transactions"]
 
+    def test_uncertain_booking_is_marked(self) -> None:
+        day = date(2026, 3, 12)
+        rows = self.parse(
+            [
+                Booking(day, "Kartenzahlung REWE", -32.49),
+                Booking(day, "17.12 UHR REWE", -35.1, uncertain=True),
+            ]
+        )
+        self.assertEqual([row["uncertain"] for row in rows], [False, True])
+
     def test_saved_rule_applies_on_next_parse(self) -> None:
         before = self.parse()
         self.assertFalse(before[0]["is_food"])

@@ -5,6 +5,7 @@ import {
   groupOfRow,
   INCOME_GROUP,
   isAllSelected,
+  preselected,
   selectAll,
   sumCents,
   summarize,
@@ -136,6 +137,29 @@ describe("selecting a whole group", () => {
   it("offers nothing for a group of duplicates", () => {
     expect(canSelectAll([rows[1]])).toBe(false);
     expect(isAllSelected([rows[1]], new Set([2]))).toBe(false);
+  });
+});
+
+describe("rows that need a deliberate tick", () => {
+  const food = { category: "Lebensmittel", is_food: true };
+  const rows = [
+    row({ index: 0, ...food }),
+    row({ index: 1, ...food, uncertain: true }),
+    row({ index: 2, ...food, duplicate: true }),
+    row({ index: 3, category: "Haushalt" }),
+    row({ index: 4, ...food, amount: 5 }),
+  ];
+
+  it("preselects only certain new food expenses", () => {
+    expect(preselected(rows)).toEqual(new Set([0]));
+  });
+
+  it("leaves an uncertain row out of select all, unticking clears it", () => {
+    expect(selectAll(rows.slice(0, 2), new Set(), true)).toEqual(new Set([0]));
+    expect(selectAll(rows.slice(0, 2), new Set([0, 1]), false)).toEqual(
+      new Set(),
+    );
+    expect(canSelectAll([rows[1]])).toBe(false);
   });
 });
 

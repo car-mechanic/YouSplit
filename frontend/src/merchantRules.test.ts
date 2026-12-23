@@ -112,6 +112,14 @@ describe("applyClassifications", () => {
     expect([...result.selected].sort()).toEqual([0, 7]);
   });
 
+  it("does not preselect an uncertain row a new rule files as food", () => {
+    const rows = [row({ index: 0 }), row({ index: 1, uncertain: true })];
+    const food = { category: "Lebensmittel", label: "Rewe", is_food: true };
+    const result = applyClassifications(rows, rows, [food, food], new Set());
+    expect(result.selected).toEqual(new Set([0]));
+    expect(result.transactions[1].is_food).toBe(true);
+  });
+
   it("keeps rows ticked whose category the user set, unless they are ignored", () => {
     const food = { category: "Lebensmittel", is_food: true };
     const rows = [0, 1, 2].map((index) => row({ index, ...food }));

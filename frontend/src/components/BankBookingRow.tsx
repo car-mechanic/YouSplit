@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BookmarkPlus } from "lucide-react";
+import { AlertTriangle, BookmarkPlus } from "lucide-react";
 import type { BankTransaction } from "../api";
 import { bankRowId } from "../bankCategories";
 import { formatDate, formatEuro } from "../format";
@@ -78,6 +78,12 @@ function BankBookingRow({
           {transaction.sign_guessed && (
             <span className="mr-1 mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
               Vorzeichen geschätzt
+            </span>
+          )}
+          {transaction.uncertain && (
+            <span className="mr-1 mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
+              <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+              Vielleicht keine eigene Buchung
             </span>
           )}
         </span>

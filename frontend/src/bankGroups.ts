@@ -1,5 +1,5 @@
 import type { BankTransaction } from "./api";
-import { rowCategory } from "./bankCategories";
+import { needsDeliberateTick, rowCategory } from "./bankCategories";
 import type { CategoryOverrides } from "./bankOverrides";
 import { RULE_CATEGORY_FOOD, UNCATEGORIZED } from "./categories";
 
@@ -103,9 +103,20 @@ export function groupExpenses(
     }));
 }
 
-/** Rows "select all" ticks: a duplicate always needs a deliberate click. */
+/** Rows ticked right after reading a statement: certain, new food expenses. */
+export function preselected(
+  transactions: readonly BankTransaction[],
+): Set<number> {
+  return new Set(
+    bulkRows(transactions)
+      .filter((row) => row.amount < 0 && row.is_food)
+      .map((row) => row.index),
+  );
+}
+
+/** Rows "select all" ticks. */
 function bulkRows(rows: readonly BankTransaction[]): BankTransaction[] {
-  return rows.filter((row) => !row.duplicate);
+  return rows.filter((row) => !needsDeliberateTick(row));
 }
 
 /** Whether "select all" has anything to offer in this group. */
@@ -123,8 +134,8 @@ export function isAllSelected(
 }
 
 /**
- * Tick or untick a whole group. Ticking skips duplicates, unticking clears
- * them too: "none" must not leave a booking behind that gets imported.
+ * Tick or untick a whole group. Ticking skips duplicates and uncertain rows,
+ * unticking clears them too: "none" must not leave a booking behind that gets imported.
  */
 export function selectAll(
   rows: readonly BankTransaction[],

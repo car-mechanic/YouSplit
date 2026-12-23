@@ -51,9 +51,17 @@ export function importCategoryOptions(
 }
 
 /**
+ * Rows the app never ticks by itself: importing them may count an expense
+ * twice, so they need a click on the row.
+ */
+export function needsDeliberateTick(transaction: BankTransaction): boolean {
+  return transaction.duplicate || transaction.uncertain;
+}
+
+/**
  * What the user decided about a row, or `null` if nothing is known yet.
- * Unticking recognized food means "not food"; a duplicate is unticked by the
- * app itself and says nothing.
+ * Unticking recognized food means "not food"; a row the app itself left
+ * unticked says nothing.
  */
 function decidedCategory(
   transaction: BankTransaction,
@@ -61,7 +69,9 @@ function decidedCategory(
   overrides: CategoryOverrides,
 ): string | null {
   if (checked) return rowCategory(transaction, overrides);
-  if (transaction.is_food && !transaction.duplicate) return RULE_CATEGORY_IGNORE;
+  if (transaction.is_food && !needsDeliberateTick(transaction)) {
+    return RULE_CATEGORY_IGNORE;
+  }
   return transaction.category;
 }
 

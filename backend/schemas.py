@@ -399,6 +399,8 @@ class BankTransaction(BaseModel):
     duplicate: bool = False
     # Vorzeichen war im PDF nicht erkennbar (wurde angenommen)
     sign_guessed: bool = False
+    # May be a balance or purpose line instead of a booking of its own
+    uncertain: bool = False
 
 
 class BankStatementPreview(BaseModel):

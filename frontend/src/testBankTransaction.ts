@@ -14,6 +14,7 @@ export function makeBankTransaction(
     is_food: false,
     duplicate: false,
     sign_guessed: false,
+    uncertain: false,
     ...overrides,
   };
 }

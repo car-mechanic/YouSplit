@@ -15,6 +15,8 @@
 - Bank statement import: an amount printed alone below a dated line is no longer
   lost, a purchase keeps the merchant printed below a card terminal line, and
   "Neuer Saldo zu Ihren Gunsten" is no longer read as a booking.
+- The import preview marks each line that may not be a booking of its own. Such
+  lines are never ticked automatically, not even by "Alle auswählen".
 - Bank statement import: every ticked booking has its own category. It starts
   with the recognized one and can be changed in the preview. Bookings without a
   recognized category start with "Sonstiges" instead of "Lebensmittel".

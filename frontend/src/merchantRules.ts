@@ -1,4 +1,5 @@
 import type { BankClassification, BankTransaction } from "./api";
+import { needsDeliberateTick } from "./bankCategories";
 import { RULE_CATEGORY_IGNORE } from "./categories";
 
 /**
@@ -125,7 +126,7 @@ export function suggestKeyword(description: string, label: string | null): strin
  *
  * `results` belong to `rows` in the same order.
  * Selection follows only rows whose food status changed: newly recognized food
- * is preselected (unless it already exists in the list), rows that are no
+ * is preselected (unless `needsDeliberateTick`), rows that are no
  * longer food are deselected. Everything the user picked by hand stays, and so
  * do former food rows in `keep` (category set by hand) unless a rule now
  * ignores them.
@@ -149,7 +150,9 @@ export function applyClassifications(
     if (!result) return transaction;
     const isFood = result.is_food && transaction.amount < 0;
     if (isFood !== transaction.is_food) {
-      if (isFood && !transaction.duplicate) nextSelected.add(transaction.index);
+      if (isFood && !needsDeliberateTick(transaction)) {
+        nextSelected.add(transaction.index);
+      }
       const kept =
         keep.has(transaction.index) && result.category !== RULE_CATEGORY_IGNORE;
       if (!isFood && !kept) nextSelected.delete(transaction.index);

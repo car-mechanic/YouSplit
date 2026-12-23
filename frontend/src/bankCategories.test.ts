@@ -79,6 +79,7 @@ describe("remembering a merchant", () => {
     ["food, ticked", food, true, none, false, "Lebensmittel"],
     ["food, unticked", food, false, none, true, "Ignorieren"],
     ["food, duplicate", { ...food, duplicate: true }, false, none, false, "Lebensmittel"],
+    ["food, uncertain", { ...food, uncertain: true }, false, none, false, "Lebensmittel"],
     ["ignored, unticked", { category: "Ignorieren" }, false, none, false, "Ignorieren"],
     ["ignored, ticked", { category: "Ignorieren" }, true, none, true, "Sonstiges"],
   ])("%s", (_name, fields, checked, overrides, offered, category) => {

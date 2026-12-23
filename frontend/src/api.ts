@@ -300,6 +300,8 @@ export interface BankTransaction {
   duplicate: boolean;
   /** Vorzeichen war im PDF nicht erkennbar (wurde angenommen). */
   sign_guessed: boolean;
+  /** May be a balance or purpose line instead of a booking of its own. */
+  uncertain: boolean;
 }
 
 export interface BankStatementPreview {

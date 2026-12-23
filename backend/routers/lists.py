@@ -406,6 +406,7 @@ def parse_bank_statement(
                 and (round(abs(booking.amount), 2), booking.booking_date)
                 in existing_keys,
                 sign_guessed=booking.sign_guessed,
+                uncertain=booking.uncertain,
             )
         )
 
