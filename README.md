@@ -35,7 +35,9 @@ Good to know:
 
 - It works with PDFs where you can select the text, the way online banking
   provides them. Scanned paper statements don't work.
-- The parser is built for German bank statement formats.
+- The parser is built for German bank statement formats. Sparkasse support
+  follows the documented layout and has not been tested with a real statement
+  yet, so check the preview.
 - Expenses that are already in the list are recognized and not ticked twice.
 - Drugstores such as dm or Rossmann count as groceries, because people often
   buy food there too.

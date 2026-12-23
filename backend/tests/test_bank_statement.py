@@ -312,6 +312,57 @@ class ClassifyTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(classify(text).category)
 
+    def test_regional_chains_and_store_operators(self) -> None:
+        for text, label in (
+            ("Klaas & Kock B.V. & Co. KG", "K+K"),
+            ("K+K Markt 123 Musterstadt", "K+K"),
+            ("Klaas und Kock Musterstadt", "K+K"),
+            ("Go Asia GmbH", "Go Asia"),
+            ("GO ASIA 12 Musterstadt", "Go Asia"),
+            ("Mix Markt 42", "Mix Markt"),
+            ("tante enso Musterdorf", "Tante Enso"),
+            ("CAP-Markt Musterstadt", "CAP"),
+            ("Supermärkte Nord Vertriebs GmbH", "sky"),
+            ("aktiv & irma Verbrauchermarkt", "aktiv & irma"),
+            ("Teka Tiefkühlmarkt", "Teka"),
+            ("Unser Dorfladen eG", "Dorfladen"),
+            ("RHEIKA-DELTA Warenhandelsgesellschaft mbH", "Edeka"),
+            ("Meyer's Frischemärkte e.K.", "Edeka"),
+            ("Lars Tamme GmbH & Co. KG", "Edeka"),
+            ("Michael Brücken Kaufpark GmbH", "Rewe"),
+            ("Tobias Walbe oHG", "Rewe"),
+        ):
+            with self.subTest(text=text):
+                result = classify(text)
+                self.assertTrue(result.is_food)
+                self.assertEqual(result.label, label)
+
+    def test_new_merchants_do_not_hit_harmless_bookings(self) -> None:
+        # Operators are often plain personal names: a private transfer must
+        # not be filed as groceries.
+        for text in (
+            "Überweisung Lars Tamme Miete",
+            "Überweisung Tobias Walbe Geschenk",
+            "Dauerauftrag Peter Simmel",
+            "Karl Preuss Steuerberater",
+            "Buchbauer Bestattungen",
+            "Schulz oHG Dachdecker",
+            "Sportverein Musterstadt e.V. Markt 3",
+            "Geschenk Tante M",
+            "Hotel Handelshof",
+            "Fleggaard Leasing GmbH",
+            "Herkules Center Fitness",
+            "Konsumgenossenschaft Wohnen Miete",
+            "R+W GmbH Hausverwaltung",
+            "Small Cap ETF Sparplan",
+            "Miete Klaas Kock",
+            "K. K. Markt 5 Hausverwaltung",
+            "Miete K. K. Markt 5",
+            "Go Asia Reisen GmbH",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(classify(text).category)
+
     def test_owner_market_heuristic(self) -> None:
         # Strong sector words like "Supermarkt" or "E-Center" are already in
         # the merchant list; the heuristic covers the remaining formats.
@@ -556,6 +607,13 @@ class MerchantListTest(unittest.TestCase):
         self.assertEqual(
             [(e.keyword, e.substring, e.display) for e in entries],
             [("YAZICI EINZELHANDELS", False, "Rewe"), ("BAECKEREI", True, None)],
+        )
+
+    def test_question_mark_marks_an_ambiguous_entry(self) -> None:
+        entries = parse_merchant_lines(["?GO ASIA = Go Asia", "REWE"])
+        self.assertEqual(
+            [(e.keyword, e.ambiguous) for e in entries],
+            [("GO ASIA", True), ("REWE", False)],
         )
 
     def test_mitgelieferte_datei_ist_sauber(self) -> None:

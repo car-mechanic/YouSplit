@@ -36,7 +36,9 @@ Gut zu wissen:
 
 - Es funktionieren PDFs, in denen man den Text markieren kann, so wie sie
   das Online-Banking liefert. Eingescannte Papier-Auszüge gehen nicht.
-- Der Import ist auf Kontoauszüge deutscher Banken ausgelegt.
+- Der Import ist auf Kontoauszüge deutscher Banken ausgelegt. Sparkassen-Auszüge
+  werden nach dem dokumentierten Aufbau gelesen, aber noch nicht mit einem echten
+  Auszug getestet. Prüfe dort die Vorschau.
 - Ausgaben, die schon in der Liste stehen, erkennt YouSplit und hakt sie
   nicht doppelt an.
 - Drogerien wie dm oder Rossmann zählen als Lebensmittel, weil man dort

@@ -15,6 +15,9 @@
 #                   "= Name" dahinter = Titel der Ausgabe. Für Märkte, die im
 #                   Auszug unter dem Betreiber stehen (Rewe-Franchise).
 #                   Ohne "= Name" ist der Titel das gefundene Wort.
+#   ?GO ASIA        Fragezeichen davor = mehrdeutig: zählt nicht, wenn die
+#                   Buchung nach etwas anderem aussieht ("GO ASIA REISEN GMBH",
+#                   "... HAUSVERWALTUNG").
 #   # ...           Kommentar (Zeile wird ignoriert)
 #
 # Tipp: Nimm den Namen so, wie er im Kontoauszug steht (Buchungstext ansehen),
@@ -73,6 +76,7 @@ WEZ KARL PREUSS = Edeka
 HERKULES MARKT = Edeka              # "Herkules" alone is too common (bikes, construction)
 HERKULES EDEKA = Edeka
 HERKULES E CENTER = Edeka
+HERKULES ECENTER = Edeka
 SCHECK IN CENTER = Edeka
 SCHECKIN = Edeka                    # "Scheck" alone is a surname
 DISKA = Edeka
@@ -100,6 +104,42 @@ HIEBER S FRISCHE CENTER = Edeka     # folded form of "Hieber's Frische Center"
 HIEBERS FRISCHE CENTER = Edeka
 EDEKA STRUVE = Edeka                # "Struve" alone is a common surname
 
+# ---- Edeka: operator companies ------------------------------------------------
+# Personal names only count with their legal form. Without it, a private
+# transfer to a person of that name would be filed as groceries.
+RHEIKA DELTA = Edeka
+GOERGE DISCOUNT = Edeka
+NK SUEDFILIALEN = Edeka
+MEYER S FRISCHEMAERKTE = Edeka      # folded form of "Meyer's"
+SCHMIDTS MAERKTE = Edeka
+SCHMIDT S MAERKTE = Edeka
+SB UNION GROSSMARKT = Edeka
+UNION SB GROSSMARKT = Edeka
+AKTIV MAERKTE DANIEL PATSCHULL = Edeka
+AKTIV MARKT PREM = Edeka
+FRISCHEMAERKTE TRABOLD = Edeka
+REES FRISCHEMAERKTE = Edeka
+HABIG SUPERMAERKTE = Edeka
+KADELKE FEINER GENUSS = Edeka
+MAASS EINZELHANDELS KG = Edeka
+GRAVE MAGDEBURG GMBH = Edeka
+SULGER EICHWALD = Edeka
+STADLER HONNER = Edeka
+LECHERTSHUBER WIMMER = Edeka
+PETER SIMMEL HANDELS = Edeka
+REINER FANDERL GMBH = Edeka
+LARS TAMME GMBH = Edeka
+TOM KUTSCHE GMBH = Edeka
+HEINRICH BIENEMANN GMBH = Edeka
+WOLFGANG LEEB KG = Edeka
+RALF HONSEL KG = Edeka
+THORSTEN HELLWIG E K = Edeka
+ANJA OSTWALD E K = Edeka
+KARSTEN JOHST E K = Edeka
+HAJRUDIN JUSIC E K = Edeka
+SARAH ACHTENICHT E K = Edeka
+AGNES SCHERER E K = Edeka
+
 # ---- Rewe: formats, regional companies, independent merchants ---------------
 NAHKAUF = Rewe
 REWE PETZ = Rewe
@@ -113,6 +153,13 @@ MOKANSKI = Rewe
 RICHRATH SUPERMAERKTE = Rewe        # "Richrath" alone is also a district of Langenfeld
 REWE RICHRATH = Rewe
 REWE RAHMATI = Rewe                 # "Rahmati" alone is a common surname
+BRUECKEN KAUFPARK = Rewe            # Michael Bruecken Kaufpark GmbH & Co. oHG
+RC J HUNDERTMARK = Rewe
+R KAUF GRASS = Rewe
+TOBIAS WALBE OHG = Rewe             # personal names only count with their legal form
+GROB EINZELHANDELS GMBH = Rewe
+HENNIG EINZELHANDELS OHG = Rewe
+STEFFEN HEPP E K = Rewe
 
 # ---- Other German chains ---------------------------------------------------------
 NETTO MARKEN DISCOUNT = Netto
@@ -125,6 +172,24 @@ BARTELS LANGNESS
 BUENTING
 HIT DOHLE
 TREFF 3000
+KLAAS UND KOCK = K+K                # NRW, Lower Saxony
+KLAAS KOCK B V = K+K                # "Klaas & Kock B.V.", without it a private name
+?K K MARKT = K+K                    # "K+K Markt", but also "K. K., Markt 5"
+MIX MARKT = Mix Markt
+TANTE ENSO = Tante Enso             # village stores
+MYENSO = Tante Enso
+?GO ASIA = Go Asia                  # also travel agencies
+CAP MARKT = CAP                     # "Cap" alone is too common
+GEORG JOS KAES = V-Markt            # "V MARKT" would also hit "e.V. Markt 3"
+SUPERMAERKTE NORD = sky             # plural, so *SUPERMARKT does not match
+ELLI MARKT = Elli
+AKTIV UND IRMA = aktiv & irma
+AKTIV IRMA = aktiv & irma
+EUROGIDA = Eurogida
+SERPA MARKT = Serpa
+TEKA TIEFKUEHLMARKT = Teka          # "Teka" alone makes kitchen appliances
+TRANSGOURMET = Transgourmet         # wholesale
+*DORFLADEN
 
 # ---- Deutschland: Bio, Reformhaus, Wochenmarkt -------------------------------
 DENNREE
@@ -135,6 +200,9 @@ BASIC BIO
 VOLLCORNER
 TAGWERK
 LPG BIOMARKT
+EBL NATURKOST = ebl
+ERDKORN = Erdkorn
+NATURATA = Naturata
 REFORMHAUS
 *BIOMARKT
 *BIOLADEN
