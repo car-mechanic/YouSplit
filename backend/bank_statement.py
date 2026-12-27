@@ -24,6 +24,7 @@ nicht unterstuetzt.
 """
 
 import io
+import itertools
 import logging
 import re
 import threading
@@ -33,10 +34,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+import pdf_process
 from pdf_cmap import MAX_CMAP_BYTES, CMapTooLarge, parse_embedded_cmap
 from statement_lines import (
     AMOUNT_RE,
     amount_alone,
+    bottom_margin,
     balance_gap,
     drop_page_footers,
     ends_booking,
@@ -222,6 +225,7 @@ def extract_lines(pdf_bytes: bytes) -> list[str]:
     # darf NUR der Kontoauszug-Import ausfallen — nicht der ganze Backend-Start.
     try:
         import pdfplumber
+        from pdfminer.pdfpage import PDFPage
     except ImportError as exc:
         raise StatementParseError(
             "Die PDF-Bibliothek fehlt im Backend. Bitte einmal "
@@ -232,12 +236,19 @@ def extract_lines(pdf_bytes: bytes) -> list[str]:
     lines: list[str] = []
     try:
         with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-            if len(pdf.pages) > MAX_PAGES:
+            # ``pdf.pages`` would first build all pages of a huge page tree.
+            pages = itertools.islice(PDFPage.create_pages(pdf.doc), MAX_PAGES + 1)
+            if sum(1 for _ in pages) > MAX_PAGES:
                 raise StatementParseError(
                     f"Das PDF hat zu viele Seiten (max. {MAX_PAGES})."
                 )
-            texts = [_page_text(page).splitlines() for page in pdf.pages]
-            for text in drop_page_footers(pdf.pages, texts):
+            texts, margins = [], []
+            for page in pdf.pages:
+                texts.append(_page_text(page).splitlines())
+                margins.append(bottom_margin(page))
+                # Frees the characters; 80 full pages would need 800 MB.
+                page.close()
+            for text in drop_page_footers(margins, texts):
                 lines.extend(text)
     except StatementParseError:
         raise
@@ -1061,5 +1072,21 @@ def classify(
 
 
 def parse_statement(pdf_bytes: bytes) -> ParseResult:
-    """PDF-Bytes → erkannte Buchungen (+ Warnungen)."""
-    return parse_lines(extract_lines(pdf_bytes))
+    """PDF bytes → recognized bookings (+ warnings).
+
+    Runs ``extract_lines`` and ``parse_lines`` in a child process with limits
+    for time and memory (``pdf_process``).
+
+    Raises:
+        StatementParseError: PDF not readable, over a limit, or another PDF is
+            being read right now.
+    """
+    try:
+        answer = pdf_process.read_pdf(pdf_bytes)
+    except pdf_process.PdfProcessError as exc:
+        raise StatementParseError(str(exc)) from exc
+    bookings = []
+    for item in answer["bookings"]:
+        day = item.pop("booking_date")
+        bookings.append(Booking(date.fromisoformat(day) if day else None, **item))
+    return ParseResult(bookings=bookings, warnings=answer["warnings"])

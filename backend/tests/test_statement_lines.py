@@ -422,6 +422,11 @@ class PageFooterTest(unittest.TestCase):
                 for booking in bookings:
                     self.assertIn("REWE", booking.description)
 
+    def test_page_box_without_area_is_still_read(self) -> None:
+        pdf = _pdf([[(700, "02.08.2026 Lastschrift REWE -20,00")]])
+        pdf = pdf.replace(b"[0 0 595 842]", b"[0 0 0 0]")
+        self.assertEqual(len(parse_statement(pdf).bookings), 1)
+
     def test_booking_in_the_margin_is_never_dropped(self) -> None:
         opening = (120, "Kontostand am 31.07.2026, Auszug Nr. 7 100,00")
         page = [opening, (40, "02.08.2026 Lastschrift REWE -20,00")]
