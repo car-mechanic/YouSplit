@@ -13,7 +13,9 @@ import zlib
 from collections.abc import Callable
 from typing import Any
 
-TIMEOUT_SECONDS = 60
+# 80 full pages take about 7 s on a fast PC; small devices are many times slower.
+# Behind a Cloudflare tunnel the browser gets an error after about 120 s.
+TIMEOUT_SECONDS = 150
 # Address space of the worker: about 100 MB for Python and the PDF library,
 # the rest for one page at a time (about 2 KB per character).
 MEMORY_BYTES = 512 * 1024 * 1024

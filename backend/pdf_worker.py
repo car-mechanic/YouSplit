@@ -5,6 +5,7 @@ import logging
 import sys
 from dataclasses import asdict
 
+import pdf_chars
 import pdf_limits
 
 TOO_LARGE = (
@@ -30,6 +31,7 @@ def _read(pdf_bytes: bytes) -> bytes:
 
     try:
         pdf_limits.install_limits()
+        pdf_chars.install_fast_chars()
     except ModuleNotFoundError:
         pass  # extract_lines reports the missing PDF library
     try:
