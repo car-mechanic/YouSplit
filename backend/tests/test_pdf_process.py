@@ -6,6 +6,7 @@ Run (in the backend folder):
     python -m unittest discover -s tests -v
 """
 
+import json
 import os
 import signal
 import subprocess
@@ -23,8 +24,10 @@ sys.path.insert(0, BACKEND)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bank_statement  # noqa: E402
+import pdf_chars  # noqa: E402
 import pdf_limits  # noqa: E402
 import pdf_process  # noqa: E402
+import pdf_worker  # noqa: E402
 from bank_statement import StatementParseError, parse_statement  # noqa: E402
 from test_statement_lines import _column, _pdf  # noqa: E402
 
@@ -182,6 +185,24 @@ class PdfProcessTest(unittest.TestCase):
             [sys.executable, "-c", code], cwd=BACKEND, capture_output=True, text=True
         )
         self.assertEqual(done.stdout.strip(), "limited", done.stderr)
+
+
+class WorkerMemoryTest(unittest.TestCase):
+    def test_second_memory_error_still_gives_the_message(self) -> None:
+        # Memory is still full while the first error is handled.
+        with (
+            mock.patch.object(pdf_limits, "install_limits"),
+            mock.patch.object(pdf_chars, "install_fast_chars"),
+            mock.patch.object(
+                bank_statement, "extract_lines", side_effect=StatementParseError("x")
+            ),
+            mock.patch.object(
+                pdf_worker, "_ran_out_of_memory", side_effect=MemoryError
+            ),
+            self.assertLogs("yousplit.pdf", "WARNING"),
+        ):
+            answer = json.loads(pdf_worker._read(b"%PDF"))
+        self.assertEqual(answer, {"error": pdf_worker.TOO_LARGE})
 
 
 if __name__ == "__main__":

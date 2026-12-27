@@ -1,5 +1,6 @@
 """Child process of ``pdf_process``: PDF on stdin, JSON answer on stdout."""
 
+import gc
 import json
 import logging
 import sys
@@ -25,7 +26,7 @@ def _ran_out_of_memory(exc: BaseException | None) -> bool:
     return False
 
 
-def _read(pdf_bytes: bytes) -> bytes:
+def _parse(pdf_bytes: bytes) -> bytes:
     # Imported here: the limits have to be in place first.
     import bank_statement
 
@@ -36,18 +37,28 @@ def _read(pdf_bytes: bytes) -> bytes:
         pass  # extract_lines reports the missing PDF library
     try:
         result = bank_statement.parse_lines(bank_statement.extract_lines(pdf_bytes))
-        answer = json.dumps(asdict(result), default=str).encode()
-        if len(answer) > pdf_limits.MAX_RESULT_BYTES:
-            raise pdf_limits.PdfLimitExceeded("result too large")
-        return answer
-    except (pdf_limits.PdfLimitExceeded, MemoryError) as exc:
-        reason, message = repr(exc), TOO_LARGE
     except bank_statement.StatementParseError as exc:
-        if not _ran_out_of_memory(exc):
-            return json.dumps({"error": str(exc)}).encode()
-        reason, message = "MemoryError", TOO_LARGE
+        if _ran_out_of_memory(exc):
+            raise MemoryError from None
+        return json.dumps({"error": str(exc)}).encode()
+    answer = json.dumps(asdict(result), default=str).encode()
+    if len(answer) > pdf_limits.MAX_RESULT_BYTES:
+        raise pdf_limits.PdfLimitExceeded("result too large")
+    return answer
+
+
+def _read(pdf_bytes: bytes) -> bytes:
+    try:
+        return _parse(pdf_bytes)
+    except MemoryError:
+        # Nothing else in here: while an exception is handled, it keeps the
+        # data of the PDF alive, and logging would run out of memory again.
+        reason = "out of memory"
+    except pdf_limits.PdfLimitExceeded as exc:
+        reason = str(exc)
+    gc.collect()
     logger.warning("PDF rejected: %s", reason)
-    return json.dumps({"error": message}).encode()
+    return json.dumps({"error": TOO_LARGE}).encode()
 
 
 def main() -> None:
