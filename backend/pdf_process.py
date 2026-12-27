@@ -8,6 +8,7 @@ is the add-on's start script.
 
 import json
 import logging
+import os
 import subprocess
 import sys
 import threading
@@ -24,6 +25,12 @@ WORKER = Path(__file__).with_name("pdf_worker.py")
 # more. A second upload is turned away instead of waiting, because waiting
 # requests would use up the server's threads.
 _slot = threading.Lock()
+
+# All the worker gets from the environment. The rest holds secrets (database,
+# Home Assistant token), and the worker reads files from strangers.
+# SYSTEMROOT: Python does not start on Windows without it.
+# TZ: statements without a year use the current one.
+WORKER_ENVIRONMENT = ("LANG", "LC_ALL", "SYSTEMROOT", "TZ")
 
 
 class PdfProcessError(Exception):
@@ -49,6 +56,7 @@ def read_pdf(pdf_bytes: bytes) -> dict[str, Any]:
             stdout=subprocess.PIPE,
             timeout=TIMEOUT_SECONDS,
             check=False,
+            env={k: os.environ[k] for k in WORKER_ENVIRONMENT if k in os.environ},
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except subprocess.TimeoutExpired as exc:

@@ -122,6 +122,18 @@ class PdfProcessTest(unittest.TestCase):
             with self.assertRaisesRegex(StatementParseError, "noch einmal"):
                 parse_statement(b"%PDF")
 
+    def test_worker_does_not_get_the_secrets(self) -> None:
+        self._worker("import json, os\nprint(json.dumps(dict(os.environ)))")
+        secrets = {"DATABASE_URL": "postgresql://a:b@c/d", "SUPERVISOR_TOKEN": "x"}
+        with mock.patch.dict(os.environ, {**secrets, "TZ": "UTC"}):
+            environment = pdf_process.read_pdf(b"%PDF")
+        self.assertEqual(environment["TZ"], "UTC")
+        # Python itself may set LC_CTYPE at the start
+        self.assertLessEqual(
+            {name.upper() for name in environment},
+            {*pdf_process.WORKER_ENVIRONMENT, "LC_CTYPE"},
+        )
+
     @unittest.skipUnless(sys.platform == "linux", "kernel limits exist on Linux only")
     def test_memory_limit_of_the_worker(self) -> None:
         code = (
