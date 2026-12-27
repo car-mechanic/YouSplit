@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.1
+- PDF import is more robust. Reading a statement now has limits for time and
+  size, and only one PDF is read at a time. If a PDF is too large or too
+  complex, or another one is being read, you get a message.
+- A file or request above the size limit is rejected with a clear message
+  (PDF: max. 15 MB).
+- Amounts: "1.234" is now read as 1234. "12.50" and "1,234" keep their decimal
+  meaning.
+- Saving an expense in a foreign currency no longer stalls the app while the
+  exchange rate is being looked up.
+
 ## 1.7.0
 - **IMPORTANT: create a backup before this update.** The first start changes the
   database (see "Database updates" below). To go back to an older version,

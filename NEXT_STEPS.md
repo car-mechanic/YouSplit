@@ -5,7 +5,8 @@
 - Statement import: Sparkasse parser and more German merchants for the categories.
 - Snowfall, on by default, with a switch next to the dark mode button.
 - Release 1.7.0 of the add-on (contents: `yousplit/CHANGELOG.md`).
-- Last full test run: backend 234/234, frontend 194/194, lint and build passed.
+- Release 1.7.1 prepared: limits for the PDF import and request sizes, amount parsing, exchange rate lookup. Not published until `main` is pushed.
+- Last full test run: backend 256 (1 skipped on Windows), frontend 228/228, lint and build passed.
 
 ## Waiting for the owner
 1. #8 story 3 (detect rent, electricity and subscriptions): creating the `category_merchants.*` files was blocked by the permission check. Needs approval.
@@ -14,7 +15,7 @@
 
 ## Before updating Home Assistant
 1. Create a backup: the database migrates at startup. This was never tested with real data.
-2. Install 1.7.0. For later releases, raise `version` in `yousplit/config.yaml` again. Without a new version, Home Assistant offers no update.
+2. Install the latest version (1.7.1). For later releases, raise `version` in `yousplit/config.yaml` again. Without a new version, Home Assistant offers no update.
 3. A push to `main` builds the add-on image and uses GitHub Actions minutes. If the build failed because of the quota, start the workflow again later.
 
 ## Other setups
@@ -22,4 +23,4 @@
 - Production: set `POSTGRES_PASSWORD`; the tunnel target is `http://app:8000`.
 
 ## Next work
-- Security review done, findings open, tracked privately.
+- Security review done. Some findings are fixed in 1.7.1, the rest is tracked privately.
