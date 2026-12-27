@@ -15,31 +15,39 @@ export const formatMoney = (value: number, currency: string): string =>
     currencyDisplay: currency === "EUR" ? "symbol" : "code",
   }).format(value);
 
+// "1.234", "1.234.567,89": groups of exactly three digits, no leading zero
+const GROUPED_BY_DOT = /^[1-9]\d{0,2}(\.\d{3})+(,\d*)?$/;
+// "1,234.56", "1,234,567": a lone comma ("1,234") does not count as grouping
+const GROUPED_BY_COMMA = /^[1-9]\d{0,2}((,\d{3})+\.\d*|(,\d{3}){2,})$/;
+const PLAIN_NUMBER = /^(\d+[.,]?\d*|[.,]\d+)$/;
+
 /**
- * Liest einen getippten Betrag: "24,50", "24.50", "1.234,56", "12 €".
- * Kommen Punkt UND Komma vor, ist das letzte der beiden das Dezimalzeichen, das
- * andere gliedert Tausender. Liefert NaN, wenn die Eingabe kein Betrag ist.
+ * Reads a typed amount. German notation wins where a text is ambiguous:
  *
- * Ersetzt `Number.parseFloat(text.replace(",", "."))`: das las "1.234,56" still
- * als 1,234 und "12abc" als 12.
+ * - "1.234" is 1234: a lone dot before exactly three digits groups thousands.
+ *   "12.50" and "0.234" cannot be grouped, there the dot is the decimal sign.
+ * - "1,234" is 1.234: a lone comma is always the decimal sign. The edit form
+ *   relies on this, it prefills stored amounts with a decimal comma.
+ * - With both signs the last one is the decimal sign ("1.234,56", "1,234.56").
+ *
+ * Returns NaN for anything else, also for broken grouping ("1.23,45"): asking
+ * again is better than storing a guessed amount.
  */
 export function parseAmount(input: string): number {
-  let text = input.replace(/[\s€]/g, "");
-  if (!/^[\d.,]+$/.test(text)) return Number.NaN;
-
-  const lastComma = text.lastIndexOf(",");
-  const lastDot = text.lastIndexOf(".");
-  if (lastComma >= 0 && lastDot >= 0) {
-    const thousands = lastComma > lastDot ? "." : ",";
-    text = text.split(thousands).join("");
-  } else if (text.split(".").length > 2) {
-    // Mehrere Punkte ohne Komma sind Tausenderpunkte ("1.234.567")
-    text = text.split(".").join("");
+  const text = input.replace(/[\s€]/g, "");
+  if (GROUPED_BY_DOT.test(text)) {
+    return Number(text.replaceAll(".", "").replace(",", "."));
   }
-
-  // Number() statt parseFloat: lehnt Reste wie ein zweites Komma ab (→ NaN)
-  return /\d/.test(text) ? Number(text.replace(",", ".")) : Number.NaN;
+  if (GROUPED_BY_COMMA.test(text)) return Number(text.replaceAll(",", ""));
+  return PLAIN_NUMBER.test(text) ? Number(text.replace(",", ".")) : Number.NaN;
 }
+
+/**
+ * Reads a typed percentage. Unlike amounts it never needs thousands, so a lone
+ * dot is always the decimal sign: "33.333" is a third, not 33333.
+ */
+export const parsePercent = (input: string): number =>
+  parseAmount(input.replace(/^([^.,]*)\.([^.,]*)$/, "$1,$2"));
 
 /**
  * Formatiert ein ISO-Datum (nur der Datumsanteil "YYYY-MM-DD" wird genutzt,
