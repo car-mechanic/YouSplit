@@ -177,6 +177,8 @@ async function handleResponse<T>(response: Response): Promise<T> {
   }
 
   if (response.status === 409) throw new DuplicateError(detail);
+  // A proxy in front of the backend answers 413 with its own HTML page
+  if (response.status === 413) detail ??= "Die Daten sind zu groß.";
   throw new ApiError(response.status, detail);
 }
 
@@ -334,14 +336,24 @@ export interface BankImportResult {
   total: number;
 }
 
+/** Mirror of `MAX_STATEMENT_BYTES` in the backend. */
+const MAX_STATEMENT_BYTES = 15 * 1024 * 1024;
+
 /**
- * Kontoauszug (PDF) hochladen und die erkannten Buchungen als Vorschau holen.
- * Es wird nichts gespeichert – erst `importBankStatement` legt Ausgaben an.
+ * Uploads a bank statement (PDF) and returns the recognized bookings as preview.
+ * Nothing is stored, only `importBankStatement` creates expenses.
+ *
+ * Throws the 413 for an oversized file without sending it: that saves the upload,
+ * and a connection cut halfway would only surface as a network error.
  */
 export async function parseBankStatement(
   uuid: string,
   file: File,
 ): Promise<BankStatementPreview> {
+  if (file.size > MAX_STATEMENT_BYTES) {
+    throw new ApiError(413, "Das PDF ist zu groß (max. 15 MB).");
+  }
+
   const formData = new FormData();
   formData.append("statement", file);
 

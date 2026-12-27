@@ -12,6 +12,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -21,6 +22,7 @@ import duplicates
 import models
 import my_lists
 import schemas
+from body_limit import too_large_message
 from currency import ExchangeRateError, get_exchange_rate
 from database import get_db
 from ha_identity import HaUser, current_user
@@ -129,15 +131,15 @@ def _get_expense_or_404(
 # ---------- Uploads ----------
 
 def _ensure_max_size(data: bytes, max_bytes: int, label: str) -> None:
-    """Lehnt zu grosse Uploads mit 413 ab.
+    """Rejects a file above the exact limit with 413.
 
-    Der Aufrufer liest dafuer hoechstens ``max_bytes + 1`` Bytes: so landet auch
-    ein viel zu grosser Upload nie komplett im RAM.
+    ``body_limit`` already stopped much larger requests while reading them. It
+    only sees the whole request, so it leaves some room for the multipart frame.
     """
     if len(data) > max_bytes:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=f"{label} ist zu groß (max. {max_bytes // (1024 * 1024)} MB).",
+            detail=too_large_message(label, max_bytes),
         )
 
 
@@ -157,6 +159,35 @@ async def _rate_or_502(currency: str) -> float:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)
         ) from exc
+
+
+# The two dependencies below run before the endpoint touches the database. The
+# rate lookup may take seconds; a connection held meanwhile is missing from the
+# pool for everybody else. They are the only async part, the endpoints are plain
+# ``def`` so that waiting for a connection never blocks the event loop.
+
+async def _rate_for_new_expense(payload: schemas.ExpenseCreate) -> float:
+    return await _rate_or_502(payload.currency)
+
+
+async def _rate_for_update(
+    list_id: uuid.UUID,
+    expense_id: uuid.UUID,
+    payload: schemas.ExpenseUpdate,
+    db: Session = Depends(get_db),
+) -> float:
+    """Rate that belongs to ``payload.currency``: the stored one while the
+    currency stays the same, otherwise today's."""
+
+    def stored_rate() -> float | None:
+        expense = _get_expense_or_404(db, list_id, expense_id)
+        rate = expense.exchange_rate if expense.currency == payload.currency else None
+        # Hands the connection back; the endpoint checks out its own later
+        db.close()
+        return rate
+
+    rate = await run_in_threadpool(stored_rate)
+    return rate if rate is not None else await _rate_or_502(payload.currency)
 
 
 # ---------- Listen ----------
@@ -245,31 +276,28 @@ def get_settlement(
     response_model=schemas.ExpenseResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_expense(
+def create_expense(
     list_id: uuid.UUID,
     payload: schemas.ExpenseCreate,
     force: bool = Query(
         default=False,
         description="Duplikats-Warnung uebergehen und trotzdem speichern",
     ),
+    rate: float = Depends(_rate_for_new_expense),
     db: Session = Depends(get_db),
 ) -> models.Expense | JSONResponse:
-    """Legt eine Ausgabe manuell an.
+    """Creates an expense by hand.
 
-    Prueft vorher auf ein Duplikat (gleicher Betrag am selben Tag) und antwortet
-    dann mit 409 — ausser ``force=true``. Vergleichstag ist das mitgeschickte
-    Ausgabedatum, sonst heute. Bei einer Fremdwaehrung wird der Tageskurs abgerufen
-    und mitgespeichert (EUR-Betrag = amount * exchange_rate).
+    Checks for a duplicate first (same amount on the same day) and answers 409,
+    unless ``force=true``. The day compared is the given expense date, otherwise
+    today. The day's exchange rate is stored along (EUR amount = amount *
+    exchange_rate).
     """
     _get_list_or_404(db, list_id)
 
     on_date = payload.receipt_date or _utc_today()
     if not force and _find_duplicate(db, list_id, payload.amount, on_date) is not None:
         return _duplicate_response()
-
-    # Kurs erst NACH der Duplikats-Pruefung holen — spart bei einem Duplikat den
-    # (fuer EUR ohnehin entfallenden) API-Aufruf.
-    rate = await _rate_or_502(payload.currency)
 
     expense = models.Expense(
         list_id=list_id, exchange_rate=rate, **payload.model_dump()
@@ -284,19 +312,15 @@ async def create_expense(
     "/{list_id}/expenses/{expense_id}",
     response_model=schemas.ExpenseResponse,
 )
-async def update_expense(
+def update_expense(
     list_id: uuid.UUID,
     expense_id: uuid.UUID,
     payload: schemas.ExpenseUpdate,
+    rate: float = Depends(_rate_for_update),
     db: Session = Depends(get_db),
 ) -> models.Expense:
     """Aktualisiert eine Ausgabe vollstaendig (PUT, inkl. Datum & Waehrung)."""
     expense = _get_expense_or_404(db, list_id, expense_id)
-
-    # Kurs nur dann neu abrufen, wenn sich die Waehrung geaendert hat — sonst
-    # bleibt der gespeicherte Kurs erhalten (unnoetigen API-Aufruf vermeiden).
-    if payload.currency != expense.currency:
-        expense.exchange_rate = await _rate_or_502(payload.currency)
 
     # Vollstaendige Aktualisierung der bearbeitbaren Felder. Die Duplikats-
     # Pruefung greift bewusst NUR beim Neuanlegen, nicht beim Bearbeiten.
@@ -307,6 +331,9 @@ async def update_expense(
     expense.category = payload.category
     expense.receipt_date = payload.receipt_date
     expense.currency = payload.currency
+    # Always written together with the currency, even if it did not change:
+    # another edit may have switched both since the rate was looked up.
+    expense.exchange_rate = rate
     # Advanced Split: explizite Pro-Person-Aufteilung uebernehmen (oder loeschen)
     expense.splits = payload.splits
 
@@ -333,7 +360,8 @@ def delete_expense(
 
 # ---------- Kontoauszug-Import (Epic 4.0 #3) ----------
 
-# Grosszuegig (mehrseitige Jahresauszuege), aber begrenzt.
+# Generous (statements of a whole year), but limited. The frontend checks the
+# same size before uploading (MAX_STATEMENT_BYTES in api.ts).
 MAX_STATEMENT_BYTES = 15 * 1024 * 1024
 
 

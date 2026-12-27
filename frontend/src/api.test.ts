@@ -52,6 +52,22 @@ describe("Fehlerbehandlung des API-Clients", () => {
     expect(withReason("Nicht gespeichert", broken)).toBe("Nicht gespeichert.");
   });
 
+  it("explains a 413 even if a proxy answers without JSON", async () => {
+    mockFetch(413, "<html>Request Entity Too Large</html>");
+    const error = await addExpense("list", expense).catch((e: unknown) => e);
+    expect((error as ApiError).message).toBe("Die Daten sind zu groß.");
+  });
+
+  it("rejects an oversized statement without uploading it", async () => {
+    mockFetch(200, "{}");
+    const tooLarge = new File([new Uint8Array(15 * 1024 * 1024 + 1)], "a.pdf");
+    const error = await parseBankStatement("list", tooLarge).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(413);
+    expect((error as ApiError).message).toBe("Das PDF ist zu groß (max. 15 MB).");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("liefert bei Erfolg den Body, bei 204 nichts", async () => {
     mockFetch(201, JSON.stringify({ id: "1" }));
     await expect(addExpense("list", expense)).resolves.toEqual({ id: "1" });

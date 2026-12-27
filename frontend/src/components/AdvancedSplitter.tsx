@@ -2,7 +2,7 @@ import { useImperativeHandle, useMemo, useState } from "react";
 import type { Ref } from "react";
 import { Lock, Unlock } from "lucide-react";
 import type { Splits } from "../api";
-import { formatMoney, parseAmount } from "../format";
+import { formatMoney, parseAmount, parsePercent } from "../format";
 import {
   clampValue,
   convertMode,
@@ -269,7 +269,7 @@ function SplitRow({
   }
 
   function commit() {
-    const parsed = parseAmount(text);
+    const parsed = mode === "percent" ? parsePercent(text) : parseAmount(text);
     const clamped = clampValue(Number.isNaN(parsed) ? 0 : parsed, mode, amount);
     setText(formatValue(clamped, mode));
     onCommit(clamped);

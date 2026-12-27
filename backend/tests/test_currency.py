@@ -8,6 +8,7 @@ Ausfuehren (im backend-Ordner):
 import asyncio
 import os
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -88,6 +89,19 @@ class ExchangeRateTest(unittest.TestCase):
         for name, handler in cases.items():
             with self.subTest(name), self.assertRaises(currency.ExchangeRateError):
                 fetch("USD", handler)
+
+    def test_time_limit_covers_the_whole_lookup(self) -> None:
+        # httpx limits each read on its own, a slowly dripping answer passes that
+        async def drip():
+            for _ in range(100):
+                await asyncio.sleep(0.05)
+                yield b" "
+
+        with mock.patch.object(currency, "FRANKFURTER_TIMEOUT_SECONDS", 0.2):
+            started = time.monotonic()
+            with self.assertRaisesRegex(currency.ExchangeRateError, "nicht abrufbar"):
+                fetch("USD", lambda r: httpx.Response(200, content=drip()))
+        self.assertLess(time.monotonic() - started, 2)
 
     def test_redirect_to_the_new_domain_is_followed(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
