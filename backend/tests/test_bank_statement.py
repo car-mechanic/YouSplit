@@ -14,9 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from bank_statement import (  # noqa: E402
     CATEGORY_FOOD,
-    _CMapTooLarge,
     _page_text,
-    _parse_embedded_cmap,
     _patch_cid_font,
     _wrap_get_cmap_from_spec,
     classify,
@@ -25,6 +23,7 @@ from bank_statement import (  # noqa: E402
     parse_merchant_lines,
     prepare_rules,
 )
+from pdf_cmap import CMapTooLarge, parse_embedded_cmap  # noqa: E402
 
 
 class ParseLinesTest(unittest.TestCase):
@@ -491,15 +490,15 @@ class PdfExtractionTest(unittest.TestCase):
             b"endcodespacerange\n1 begincidrange\n<00> <FF> 0\nendcidrange\n"
             b"endcmap\n"
         )
-        cmap = _parse_embedded_cmap(data)
+        cmap = parse_embedded_cmap(data)
         self.assertEqual(list(cmap.decode(b"\x00\x41\xff")), [0, 0x41, 0xFF])
-        two_byte = _parse_embedded_cmap(
+        two_byte = parse_embedded_cmap(
             b"begincidchar\n<0102> 7\nendcidchar\n"
         )
         self.assertEqual(list(two_byte.decode(b"\x01\x02")), [7])
 
     def test_embedded_cmap_ignores_oversized_ranges(self) -> None:
-        cmap = _parse_embedded_cmap(
+        cmap = parse_embedded_cmap(
             b"begincidrange\n<00000000> <FFFFFFFF> 0\nendcidrange\n"
         )
         self.assertFalse(cmap.code2cid)
@@ -507,15 +506,15 @@ class PdfExtractionTest(unittest.TestCase):
     def test_embedded_cmap_with_too_many_codes_is_rejected(self) -> None:
         # Many full 2-byte ranges: each one is allowed, together far too many.
         data = b"begincidrange\n" + b"<0000> <FFFF> 0\n" * 50 + b"endcidrange\n"
-        with self.assertRaises(_CMapTooLarge):
-            _parse_embedded_cmap(data)
+        with self.assertRaises(CMapTooLarge):
+            parse_embedded_cmap(data)
         chars = b"begincidchar\n" + b"<41> 1\n" * 70_000 + b"endcidchar\n"
-        with self.assertRaises(_CMapTooLarge):
-            _parse_embedded_cmap(chars)
+        with self.assertRaises(CMapTooLarge):
+            parse_embedded_cmap(chars)
 
     def test_embedded_cmap_stream_too_long_is_rejected(self) -> None:
-        with self.assertRaises(_CMapTooLarge):
-            _parse_embedded_cmap(b" " * 2_000_000)
+        with self.assertRaises(CMapTooLarge):
+            parse_embedded_cmap(b" " * 2_000_000)
 
     def _hook(self, cmap, encoding):  # type: ignore[no-untyped-def]
         """Wrapped hook whose pdfminer original returns ``cmap``."""

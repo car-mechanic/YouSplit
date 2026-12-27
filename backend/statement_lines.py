@@ -212,24 +212,28 @@ def balance_gap(lines: list[str], amounts: list[float]) -> float | None:
 _FOOTER_HEIGHT = 58
 
 
-def drop_page_footers(pages, texts: list[list[str]]) -> list[list[str]]:  # type: ignore[no-untyped-def]
+def bottom_margin(page) -> set[tuple[str, int]]:  # type: ignore[no-untyped-def]
+    """Lines in the bottom margin of a page with their height above its edge."""
+    x0, top, x1, bottom = page.bbox
+    if x0 == x1 or top == bottom:
+        return set()  # Page box without an area: pdfplumber cannot crop it
+    margin = page.within_bbox((x0, max(top, bottom - _FOOTER_HEIGHT), x1, bottom))
+    return {
+        (line["text"], round(bottom - line["top"]))
+        for line in margin.extract_text_lines(return_chars=False)
+    }
+
+
+def drop_page_footers(
+    margins: list[set[tuple[str, int]]], texts: list[list[str]]
+) -> list[list[str]]:
     """Remove footers that no key word identifies ("Vorstand: …").
 
     Only for the Sparkasse layout, and only lines printed identically at the
-    same height in the bottom margin of several pages.
+    same height in the bottom margin of several pages (``bottom_margin``).
     """
     if not _balances([line for text in texts for line in text], _OPENING_RE):
         return texts
-    margins = []
-    for page in pages:
-        x0, top, x1, bottom = page.bbox
-        margin = page.within_bbox((x0, max(top, bottom - _FOOTER_HEIGHT), x1, bottom))
-        margins.append(
-            {
-                (line["text"], round(bottom - line["top"]))
-                for line in margin.extract_text_lines(return_chars=False)
-            }
-        )
     seen = Counter(entry for margin in margins for entry in margin)
     result = []
     for text, margin in zip(texts, margins):

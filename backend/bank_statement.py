@@ -24,6 +24,7 @@ nicht unterstuetzt.
 """
 
 import io
+import itertools
 import logging
 import re
 import threading
@@ -33,9 +34,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+import pdf_process
+from pdf_cmap import MAX_CMAP_BYTES, CMapTooLarge, parse_embedded_cmap
 from statement_lines import (
     AMOUNT_RE,
     amount_alone,
+    bottom_margin,
     balance_gap,
     drop_page_footers,
     ends_booking,
@@ -133,61 +137,8 @@ _SPACELESS_RATIO = 0.01
 # the letters of one word together.
 _SPACELESS_X_TOLERANCE = 1.5
 
-_HEX_CODE = r"<([0-9A-Fa-f]+)>"
-# Caps against hostile uploads: a real encoding CMap maps at most all 2-byte
-# codes (65,536) and is a few KB in size.
-_MAX_CMAP_CODES = 65_536
-_MAX_CMAP_BYTES = 1_000_000
-
 _cmap_support_lock = threading.Lock()
 _cmap_support_installed = False
-
-
-class _CMapTooLarge(ValueError):
-    """Embedded CMap exceeds the size caps; pdfminer's empty CMap is used."""
-
-
-def _parse_embedded_cmap(data: bytes):  # type: ignore[no-untyped-def]
-    """Build a pdfminer CMap from an embedded encoding CMap stream.
-
-    Only the ``cidrange``/``cidchar`` sections are needed to map character
-    codes to CIDs; the text itself still comes from the font's ``ToUnicode``.
-    Raises ``_CMapTooLarge`` if the stream or the number of codes exceeds the
-    caps, so a crafted range list cannot make us loop over millions of codes.
-    """
-    from pdfminer.cmapdb import FileCMap
-
-    if len(data) > _MAX_CMAP_BYTES:
-        raise _CMapTooLarge(f"CMap stream has {len(data)} bytes")
-    text = data.decode("latin-1")
-    cmap = FileCMap()
-    codes = 0
-
-    def count(n: int) -> None:
-        nonlocal codes
-        codes += n
-        if codes > _MAX_CMAP_CODES:
-            raise _CMapTooLarge(f"CMap maps more than {_MAX_CMAP_CODES} codes")
-
-    for block in re.findall(r"begincidrange(.*?)endcidrange", text, re.S):
-        for low, high, cid in re.findall(
-            rf"{_HEX_CODE}\s*{_HEX_CODE}\s*(\d+)", block
-        ):
-            width = len(low) // 2
-            start, end = int(low, 16), int(high, 16)
-            # At most 2-byte codes, as in the codespaces of real fonts.
-            if not 1 <= width <= 2 or len(high) != len(low) or end < start:
-                continue
-            count(end - start + 1)
-            for offset in range(end - start + 1):
-                code = (start + offset).to_bytes(width, "big").decode("latin-1")
-                cmap.add_code2cid(code, int(cid) + offset)
-    for block in re.findall(r"begincidchar(.*?)endcidchar", text, re.S):
-        for code, cid in re.findall(rf"{_HEX_CODE}\s*(\d+)", block):
-            if len(code) in (2, 4):
-                count(1)
-                cmap.add_code2cid(bytes.fromhex(code).decode("latin-1"), int(cid))
-    return cmap
 
 
 def _wrap_get_cmap_from_spec(original):  # type: ignore[no-untyped-def]
@@ -209,9 +160,9 @@ def _wrap_get_cmap_from_spec(original):  # type: ignore[no-untyped-def]
             if not isinstance(encoding, PDFStream):
                 return cmap
             # Check the raw size before decompressing as well.
-            if len(encoding.rawdata or b"") > _MAX_CMAP_BYTES:
-                raise _CMapTooLarge("raw CMap stream too large")
-            embedded = _parse_embedded_cmap(encoding.get_data())
+            if len(encoding.rawdata or b"") > MAX_CMAP_BYTES:
+                raise CMapTooLarge("raw CMap stream too large")
+            embedded = parse_embedded_cmap(encoding.get_data())
         except Exception as exc:  # noqa: BLE001 — keep pdfminer's fallback
             logger.debug("Embedded CMap not readable: %s", exc)
             return cmap
@@ -274,6 +225,7 @@ def extract_lines(pdf_bytes: bytes) -> list[str]:
     # darf NUR der Kontoauszug-Import ausfallen — nicht der ganze Backend-Start.
     try:
         import pdfplumber
+        from pdfminer.pdfpage import PDFPage
     except ImportError as exc:
         raise StatementParseError(
             "Die PDF-Bibliothek fehlt im Backend. Bitte einmal "
@@ -284,12 +236,19 @@ def extract_lines(pdf_bytes: bytes) -> list[str]:
     lines: list[str] = []
     try:
         with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-            if len(pdf.pages) > MAX_PAGES:
+            # ``pdf.pages`` would first build all pages of a huge page tree.
+            pages = itertools.islice(PDFPage.create_pages(pdf.doc), MAX_PAGES + 1)
+            if sum(1 for _ in pages) > MAX_PAGES:
                 raise StatementParseError(
                     f"Das PDF hat zu viele Seiten (max. {MAX_PAGES})."
                 )
-            texts = [_page_text(page).splitlines() for page in pdf.pages]
-            for text in drop_page_footers(pdf.pages, texts):
+            texts, margins = [], []
+            for page in pdf.pages:
+                texts.append(_page_text(page).splitlines())
+                margins.append(bottom_margin(page))
+                # Frees the characters; 80 full pages would need 800 MB.
+                page.close()
+            for text in drop_page_footers(margins, texts):
                 lines.extend(text)
     except StatementParseError:
         raise
@@ -1113,5 +1072,21 @@ def classify(
 
 
 def parse_statement(pdf_bytes: bytes) -> ParseResult:
-    """PDF-Bytes → erkannte Buchungen (+ Warnungen)."""
-    return parse_lines(extract_lines(pdf_bytes))
+    """PDF bytes → recognized bookings (+ warnings).
+
+    Runs ``extract_lines`` and ``parse_lines`` in a child process with limits
+    for time and memory (``pdf_process``).
+
+    Raises:
+        StatementParseError: PDF not readable, over a limit, or another PDF is
+            being read right now.
+    """
+    try:
+        answer = pdf_process.read_pdf(pdf_bytes)
+    except pdf_process.PdfProcessError as exc:
+        raise StatementParseError(str(exc)) from exc
+    bookings = []
+    for item in answer["bookings"]:
+        day = item.pop("booking_date")
+        bookings.append(Booking(date.fromisoformat(day) if day else None, **item))
+    return ParseResult(bookings=bookings, warnings=answer["warnings"])
