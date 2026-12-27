@@ -25,6 +25,11 @@ function Modal({ title, onClose, children }: ModalProps) {
 
   return (
     <div
+      // On the backdrop, not the panel: the snow ignores the pointer over
+      // role="dialog", and that has to cover the whole window.
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
       onClick={onClose}
     >
