@@ -185,7 +185,7 @@ function Home() {
     <main className="mx-auto max-w-2xl px-4 py-10 sm:py-14">
       {/* ---------- Marke ---------- */}
       <div className="mb-8 flex flex-col items-center text-center">
-        <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-600 shadow-lg shadow-emerald-600/30">
+        <div data-snow className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-600 shadow-lg shadow-emerald-600/30">
           <Receipt className="h-8 w-8 text-white" />
         </div>
         <h1 className="text-3xl font-bold tracking-tight text-gray-900">
@@ -200,6 +200,7 @@ function Home() {
       {/* ---------- CTA: Neue Liste ---------- */}
       <button
         type="button"
+        data-snow
         onClick={openCreate}
         className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-4 text-lg font-semibold text-white shadow-lg shadow-emerald-600/20 transition hover:bg-emerald-700"
       >

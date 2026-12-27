@@ -661,7 +661,7 @@ function BankStatementView({
   );
 
   return (
-    <div className="mt-6 rounded-xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6">
+    <div data-snow className="mt-6 rounded-xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6">
       <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold text-gray-900">
         <Landmark className="h-5 w-5 text-emerald-600" />
         Kontoauszug importieren

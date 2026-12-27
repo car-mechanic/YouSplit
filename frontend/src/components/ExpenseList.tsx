@@ -40,7 +40,7 @@ function ExpenseList({
   );
 
   return (
-    <section className="mt-6 overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm">
+    <section data-snow className="mt-6 overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm">
       {/* flex-wrap: auf schmalen Screens rutscht die Sortierung unter die
           Überschrift, statt sie umzubrechen und rechts überzustehen */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-gray-100 px-4 py-3">

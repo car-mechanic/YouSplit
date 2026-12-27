@@ -281,6 +281,7 @@ function ExpenseForm({
   return (
     <>
       <form
+        data-snow
         onSubmit={handleAddExpense}
         className="mt-6 rounded-xl border border-gray-100 bg-white p-5 shadow-sm sm:p-6"
       >

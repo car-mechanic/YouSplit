@@ -65,6 +65,7 @@ einfach selbst eintragen. Wie das geht, steht oben in der Datei.
 - Kassensturz: wer wem wie viel zahlen muss
 - Statistiken nach Kategorie und Person
 - Fremdwährungen, automatisch in Euro umgerechnet
+- Schneefall, der auf den Karten liegen bleibt, mit Schalter neben dem Dark-Mode-Knopf
 
 ## Deine Daten
 

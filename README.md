@@ -81,6 +81,7 @@ delete the rules.
 - Settle-up: who has to pay whom how much
 - Statistics by category and person
 - Foreign currencies, automatically converted to euros
+- Falling snow that piles up on the cards, with a switch next to the dark mode button
 
 ## Your data
 
