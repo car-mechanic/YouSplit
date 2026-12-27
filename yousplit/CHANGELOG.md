@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.7.0
+- **IMPORTANT: create a backup before this update.** The first start changes the
+  database (see "Database updates" below). To go back to an older version,
+  restore the backup.
 - Snowfall: snow falls over the app and piles up on cards and at the bottom of
   the window. It is on by default. The snowflake button next to the dark mode
-  button switches it, and each browser remembers the choice.
+  button switches it, and each browser remembers the choice. If your system
+  asks for reduced motion, it stays off until you click the button.
 - Sparkasse statements are read more reliably: card terminal lines ("30.07.
   17.12 UHR 32,49 EUR") no longer become extra bookings, words like "Saldo" in
   the purpose no longer cut off the merchant, page footers are left out and
