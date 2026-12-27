@@ -15,6 +15,7 @@ import uuid
 
 _DB_DIR = tempfile.mkdtemp(prefix="yousplit-test-")
 os.environ["DATABASE_URL"] = f"sqlite:///{_DB_DIR}/test.db"
+os.environ["CORS_ORIGINS"] = "http://localhost:5173"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fastapi.testclient import TestClient  # noqa: E402
