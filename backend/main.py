@@ -15,6 +15,7 @@ from logging_setup import setup_logging
 # Modul-Logger sofort das einheitliche Format nutzen.
 setup_logging()
 
+from body_limit import BodyLimitMiddleware  # noqa: E402
 from cors_config import allowed_origins  # noqa: E402
 from frontend_static import register_frontend  # noqa: E402
 from migrate import run_migrations  # noqa: E402
@@ -32,6 +33,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="YouSplit Backend", lifespan=lifespan)
+
+# Added before CORS, so it runs inside of it: the browser only shows a 413 to the
+# frontend if the response carries the CORS headers.
+app.add_middleware(
+    BodyLimitMiddleware, max_statement_bytes=lists.MAX_STATEMENT_BYTES
+)
 
 # Default: the Vite dev server (port 5173) may call the API
 app.add_middleware(

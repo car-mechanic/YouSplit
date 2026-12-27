@@ -22,6 +22,7 @@ import duplicates
 import models
 import my_lists
 import schemas
+from body_limit import too_large_message
 from currency import ExchangeRateError, get_exchange_rate
 from database import get_db
 from ha_identity import HaUser, current_user
@@ -130,15 +131,15 @@ def _get_expense_or_404(
 # ---------- Uploads ----------
 
 def _ensure_max_size(data: bytes, max_bytes: int, label: str) -> None:
-    """Lehnt zu grosse Uploads mit 413 ab.
+    """Rejects a file above the exact limit with 413.
 
-    Der Aufrufer liest dafuer hoechstens ``max_bytes + 1`` Bytes: so landet auch
-    ein viel zu grosser Upload nie komplett im RAM.
+    ``body_limit`` already stopped much larger requests while reading them. It
+    only sees the whole request, so it leaves some room for the multipart frame.
     """
     if len(data) > max_bytes:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=f"{label} ist zu groß (max. {max_bytes // (1024 * 1024)} MB).",
+            detail=too_large_message(label, max_bytes),
         )
 
 
@@ -359,7 +360,8 @@ def delete_expense(
 
 # ---------- Kontoauszug-Import (Epic 4.0 #3) ----------
 
-# Grosszuegig (mehrseitige Jahresauszuege), aber begrenzt.
+# Generous (statements of a whole year), but limited. The frontend checks the
+# same size before uploading (MAX_STATEMENT_BYTES in api.ts).
 MAX_STATEMENT_BYTES = 15 * 1024 * 1024
 
 
