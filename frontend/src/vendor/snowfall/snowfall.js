@@ -106,13 +106,14 @@
       }
       const tracker = trackSurfaces(world, surfaces, readStorage('sessionStorage', pilesKey), signal);
       const root = document.documentElement;
-      const pageCursor = root.style.cursor;
 
       let draw;
       let drawnTheme;
       let ratio = 0;
       let frame = 0;
       let lastTime = 0;
+      let ownCursor = ''; // set by Snowfall, empty while the page's own cursor shows
+      let pageCursor = '';
       let touch = null; // { x, y, timer, active }: a finger that waits for or has got hold of snow
 
       function applyTheme() {
@@ -155,8 +156,11 @@
       }
 
       function showCursor(cursor) {
-        const value = cursor || pageCursor;
-        if (root.style.cursor !== value) root.style.cursor = value;
+        if (cursor === ownCursor) return;
+        // The page can also change the cursor while ours shows.
+        if (!ownCursor || root.style.cursor !== ownCursor) pageCursor = root.style.cursor;
+        root.style.cursor = cursor || pageCursor;
+        ownCursor = cursor;
       }
 
       function cancelTouch() {

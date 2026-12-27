@@ -76,6 +76,7 @@
     }
 
     add(x, volume, radius) {
+      if (!volume) return;
       this.#forKernel(x, radius, (i, share) => {
         this.heights[i] = Math.min(this.maxHeight, this.heights[i] + (volume * share) / COLUMN);
       });
@@ -376,7 +377,8 @@
     }
 
     ballAt(x, y) {
-      const hits = (ball) => ball && Math.hypot(ball.x - x, ball.y - y) < ball.radius + 6;
+      const hits = (ball) =>
+        ball && ball.radius >= BALL_MIN_RADIUS && Math.hypot(ball.x - x, ball.y - y) < ball.radius + 6;
       return this.balls.findLast((ball) => (hits(ball.head) || hits(ball)) && !this.#isHidden(ball));
     }
 
@@ -506,7 +508,7 @@
       this.rolling = null;
       ball.state = 'resting';
       if (ball.radius >= BALL_MIN_RADIUS) return;
-      ball.surface.add(ball.x, ball.volume, 16);
+      ball.surface.add(ball.x, ball.volume / PACKING, 16);
       this.#remove(ball);
     }
 
