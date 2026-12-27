@@ -6,7 +6,7 @@ export type SnowfallSurfaces = string | (() => Element | Iterable<Element | null
 export interface SnowfallOptions {
   /** Elements that collect snow on their top edge. Without a match it only snows. */
   surfaces?: SnowfallSurfaces;
-  /** Starts by itself as long as the user has not made a choice. Default: `false`. */
+  /** Starts by itself as long as the user has not made a choice, but not with `prefers-reduced-motion`. Default: `false`. */
   defaultOn?: boolean;
   /** `auto` (default) follows `prefers-color-scheme`. */
   theme?: SnowfallTheme;

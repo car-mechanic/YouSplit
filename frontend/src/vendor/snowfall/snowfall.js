@@ -3,7 +3,10 @@
 
   const { SnowWorld, GroundSurface, createPainter, trackSurfaces } = globalThis.Snowfall;
 
+  // A native dialog also is the event target of its ::backdrop.
+  const DIALOG = 'dialog,[role="dialog"],[role="alertdialog"],[aria-modal="true"]';
   const INTERACTIVE = [
+    DIALOG,
     'a[href]', 'button', 'input', 'select', 'textarea', 'label', 'summary', 'option', 'img',
     'iframe', 'video', 'audio', '[contenteditable]:not([contenteditable="false"])',
     '[tabindex]:not([tabindex="-1"])', '[draggable="true"]', '[role="button"]', '[role="link"]',
@@ -22,12 +25,15 @@
     });
   }
 
+  const elementPath = (event) => event.composedPath().filter((node) => node instanceof Element);
+  const isWithin = (path, selector) => path.some((element) => element.matches(selector));
+
   function belongsToPage(event) {
-    const path = event.composedPath().filter((node) => node instanceof Element);
+    const path = elementPath(event);
     if (!path.length) return true;
     return (
       event.clientX >= document.documentElement.clientWidth || // page scrollbar
-      path.some((element) => element.matches(INTERACTIVE)) ||
+      isWithin(path, INTERACTIVE) ||
       // Catches elements that are only clickable through a script handler.
       getComputedStyle(path[0]).cursor === 'pointer' ||
       isOverText(path[0], event.clientX, event.clientY)
@@ -51,10 +57,9 @@
     }
   }
 
-  /** The user's saved choice wins. Without one `defaultOn` decides. Reduced motion never starts by itself. */
+  /** The user's saved choice wins. Without one `defaultOn` decides, unless motion should be reduced. */
   function startsByItself(saved, defaultOn, reducedMotion) {
-    if (reducedMotion) return false;
-    return saved === '1' || (saved !== '0' && defaultOn);
+    return saved === '1' || (saved !== '0' && defaultOn && !reducedMotion);
   }
 
   // Pressed alone they are often meant for the system, e.g. for a screenshot or a window change.
@@ -197,6 +202,12 @@
         }
         // The button can be released outside the window without a pointerup.
         if (world.held && event.buttons === 0) world.release();
+        if (!world.held && isWithin(elementPath(event), DIALOG)) {
+          // Forgetting the pointer also keeps the way across the dialog from digging once the pointer leaves it.
+          world.clearPointer();
+          showCursor('');
+          return;
+        }
         world.movePointer(x, y, event.buttons === 0);
         if (!world.held) showCursor(world.ballAt(x, y) && !belongsToPage(event) ? 'grab' : '');
       });
