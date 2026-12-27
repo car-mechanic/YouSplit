@@ -7,9 +7,11 @@ Run (in the backend folder):
 """
 
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import zlib
@@ -133,6 +135,41 @@ class PdfProcessTest(unittest.TestCase):
             {name.upper() for name in environment},
             {*pdf_process.WORKER_ENVIRONMENT, "LC_CTYPE"},
         )
+
+    def test_sigterm_stops_the_worker_and_calls_the_previous_handler(self) -> None:
+        self._worker("import time\ntime.sleep(30)")
+        previous = mock.Mock()
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        self.addCleanup(setattr, pdf_process, "_stopping", False)
+        signal.signal(signal.SIGTERM, previous)
+        pdf_process.stop_worker_on_sigterm()
+
+        timer = threading.Timer(1, signal.raise_signal, [signal.SIGTERM])
+        errors: list[str] = []
+
+        def read() -> None:
+            try:
+                pdf_process.read_pdf(b"%PDF")
+            except pdf_process.PdfProcessError as exc:
+                errors.append(str(exc))
+
+        # As in the server: the PDF is read in a thread, the signal arrives in
+        # the main thread.
+        reader = threading.Thread(target=read)
+        started = time.perf_counter()
+        timer.start()
+        reader.start()
+        while reader.is_alive():
+            reader.join(0.1)
+        self.assertLess(time.perf_counter() - started, 10)
+        self.assertRegex(errors[0], "beendet")
+        previous.assert_called_once()
+
+        # A request that was still waiting must not start a new worker.
+        started = time.perf_counter()
+        read()
+        self.assertLess(time.perf_counter() - started, 10)
+        self.assertRegex(errors[1], "beendet")
 
     @unittest.skipUnless(sys.platform == "linux", "kernel limits exist on Linux only")
     def test_memory_limit_of_the_worker(self) -> None:

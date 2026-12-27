@@ -19,6 +19,7 @@ from body_limit import BodyLimitMiddleware  # noqa: E402
 from cors_config import allowed_origins  # noqa: E402
 from frontend_static import register_frontend  # noqa: E402
 from migrate import run_migrations  # noqa: E402
+from pdf_process import stop_worker_on_sigterm  # noqa: E402
 from routers import lists, me, members  # noqa: E402
 
 logger = logging.getLogger("yousplit.main")
@@ -28,6 +29,7 @@ logger = logging.getLogger("yousplit.main")
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # No try/except: with a failed migration the app must not start
     run_migrations()
+    stop_worker_on_sigterm()
     logger.info("Backend gestartet.")
     yield
 
