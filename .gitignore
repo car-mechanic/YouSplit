@@ -34,3 +34,6 @@ backend;C/
 
 # --- Database dump from the migration steps in the README (personal data) ---
 /backup.sql
+
+# --- Local git worktrees of agents ---
+.claude/worktrees/
