@@ -5,6 +5,7 @@ Ausfuehren (im backend-Ordner; braucht fastapi + sqlalchemy + httpx, nutzt SQLit
     python -m unittest discover -s tests -v
 """
 
+import asyncio
 import os
 import sys
 import tempfile
@@ -16,6 +17,7 @@ _DB_DIR = tempfile.mkdtemp(prefix="yousplit-test-")
 os.environ["DATABASE_URL"] = f"sqlite:///{_DB_DIR}/test.db"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import httpx  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -129,6 +131,51 @@ class ExpensesApiTest(unittest.TestCase):
         self.assertEqual(response.status_code, 502)
         stored = self.client.get(f"/api/lists/{self.list_id}").json()["expenses"]
         self.assertEqual(stored, [])
+
+    def test_rate_lookup_holds_no_db_connection(self) -> None:
+        created = self.post().json()
+        in_use: list[int] = []
+
+        async def rate(currency: str) -> float:
+            in_use.append(engine.pool.checkedout())
+            return 0.9
+
+        with mock.patch.object(lists, "get_exchange_rate", rate):
+            self.assertEqual(self.post(amount=5, currency="USD").status_code, 201)
+            self.assertEqual(self.put(created["id"], currency="USD").status_code, 200)
+        self.assertEqual(in_use, [0, 0])
+
+    def test_more_parallel_rate_lookups_than_pool_connections(self) -> None:
+        parallel = engine.pool.size() + engine.pool._max_overflow + 5
+        waiting = 0
+
+        async def scenario() -> list[int]:
+            everybody_waits = asyncio.Event()
+
+            async def rate(currency: str) -> float:
+                nonlocal waiting
+                waiting += 1
+                if waiting == parallel:
+                    everybody_waits.set()
+                await everybody_waits.wait()
+                return 0.9
+
+            transport = httpx.ASGITransport(app=self.client.app)
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://test"
+            ) as client:
+                with mock.patch.object(lists, "get_exchange_rate", rate):
+                    responses = await asyncio.gather(
+                        *(
+                            client.post(self.url, json=expense(amount=n, currency="USD"))
+                            for n in range(1, parallel + 1)
+                        )
+                    )
+            return [response.status_code for response in responses]
+
+        # Fail fast instead of waiting 30 s for a connection that never comes
+        with mock.patch.object(engine.pool, "_timeout", 2):
+            self.assertEqual(asyncio.run(scenario()), [201] * parallel)
 
     # ---------- Bearbeiten / Loeschen ----------
 

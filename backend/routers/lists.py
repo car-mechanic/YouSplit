@@ -12,6 +12,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -159,6 +160,35 @@ async def _rate_or_502(currency: str) -> float:
         ) from exc
 
 
+# The two dependencies below run before the endpoint touches the database. The
+# rate lookup may take seconds; a connection held meanwhile is missing from the
+# pool for everybody else. They are the only async part, the endpoints are plain
+# ``def`` so that waiting for a connection never blocks the event loop.
+
+async def _rate_for_new_expense(payload: schemas.ExpenseCreate) -> float:
+    return await _rate_or_502(payload.currency)
+
+
+async def _rate_for_update(
+    list_id: uuid.UUID,
+    expense_id: uuid.UUID,
+    payload: schemas.ExpenseUpdate,
+    db: Session = Depends(get_db),
+) -> float:
+    """Rate that belongs to ``payload.currency``: the stored one while the
+    currency stays the same, otherwise today's."""
+
+    def stored_rate() -> float | None:
+        expense = _get_expense_or_404(db, list_id, expense_id)
+        rate = expense.exchange_rate if expense.currency == payload.currency else None
+        # Hands the connection back; the endpoint checks out its own later
+        db.close()
+        return rate
+
+    rate = await run_in_threadpool(stored_rate)
+    return rate if rate is not None else await _rate_or_502(payload.currency)
+
+
 # ---------- Listen ----------
 
 @router.post(
@@ -245,31 +275,28 @@ def get_settlement(
     response_model=schemas.ExpenseResponse,
     status_code=status.HTTP_201_CREATED,
 )
-async def create_expense(
+def create_expense(
     list_id: uuid.UUID,
     payload: schemas.ExpenseCreate,
     force: bool = Query(
         default=False,
         description="Duplikats-Warnung uebergehen und trotzdem speichern",
     ),
+    rate: float = Depends(_rate_for_new_expense),
     db: Session = Depends(get_db),
 ) -> models.Expense | JSONResponse:
-    """Legt eine Ausgabe manuell an.
+    """Creates an expense by hand.
 
-    Prueft vorher auf ein Duplikat (gleicher Betrag am selben Tag) und antwortet
-    dann mit 409 — ausser ``force=true``. Vergleichstag ist das mitgeschickte
-    Ausgabedatum, sonst heute. Bei einer Fremdwaehrung wird der Tageskurs abgerufen
-    und mitgespeichert (EUR-Betrag = amount * exchange_rate).
+    Checks for a duplicate first (same amount on the same day) and answers 409,
+    unless ``force=true``. The day compared is the given expense date, otherwise
+    today. The day's exchange rate is stored along (EUR amount = amount *
+    exchange_rate).
     """
     _get_list_or_404(db, list_id)
 
     on_date = payload.receipt_date or _utc_today()
     if not force and _find_duplicate(db, list_id, payload.amount, on_date) is not None:
         return _duplicate_response()
-
-    # Kurs erst NACH der Duplikats-Pruefung holen — spart bei einem Duplikat den
-    # (fuer EUR ohnehin entfallenden) API-Aufruf.
-    rate = await _rate_or_502(payload.currency)
 
     expense = models.Expense(
         list_id=list_id, exchange_rate=rate, **payload.model_dump()
@@ -284,19 +311,15 @@ async def create_expense(
     "/{list_id}/expenses/{expense_id}",
     response_model=schemas.ExpenseResponse,
 )
-async def update_expense(
+def update_expense(
     list_id: uuid.UUID,
     expense_id: uuid.UUID,
     payload: schemas.ExpenseUpdate,
+    rate: float = Depends(_rate_for_update),
     db: Session = Depends(get_db),
 ) -> models.Expense:
     """Aktualisiert eine Ausgabe vollstaendig (PUT, inkl. Datum & Waehrung)."""
     expense = _get_expense_or_404(db, list_id, expense_id)
-
-    # Kurs nur dann neu abrufen, wenn sich die Waehrung geaendert hat — sonst
-    # bleibt der gespeicherte Kurs erhalten (unnoetigen API-Aufruf vermeiden).
-    if payload.currency != expense.currency:
-        expense.exchange_rate = await _rate_or_502(payload.currency)
 
     # Vollstaendige Aktualisierung der bearbeitbaren Felder. Die Duplikats-
     # Pruefung greift bewusst NUR beim Neuanlegen, nicht beim Bearbeiten.
@@ -307,6 +330,9 @@ async def update_expense(
     expense.category = payload.category
     expense.receipt_date = payload.receipt_date
     expense.currency = payload.currency
+    # Always written together with the currency, even if it did not change:
+    # another edit may have switched both since the rate was looked up.
+    expense.exchange_rate = rate
     # Advanced Split: explizite Pro-Person-Aufteilung uebernehmen (oder loeschen)
     expense.splits = payload.splits
 

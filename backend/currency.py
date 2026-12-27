@@ -10,6 +10,7 @@ Einheit der Fremdwährung**. Der EUR-Betrag einer Ausgabe ist damit stets
 direkt der Frankfurter-Antwort für ``from={WÄHRUNG}&to=EUR`` (Feld ``rates.EUR``).
 """
 
+import asyncio
 import logging
 import math
 import os
@@ -37,8 +38,7 @@ MORE_CURRENCIES = ("SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "BGN", "ISK"
 FIXED_RATES = {"BGN": 1 / 1.95583}
 SUPPORTED_CURRENCIES = MAIN_CURRENCIES + MORE_CURRENCIES
 
-# Kurs-API antwortet üblicherweise in <1 s — kein minutenlanges Warten wie bei
-# der lokalen Vision-Inferenz nötig.
+# Limit for the whole lookup including redirects. The API usually answers in <1 s.
 FRANKFURTER_TIMEOUT_SECONDS = float(os.getenv("EXCHANGE_RATE_TIMEOUT_SECONDS", "10"))
 
 
@@ -68,9 +68,14 @@ async def get_exchange_rate(currency: str) -> float:
         # follow_redirects: api.frankfurter.app antwortet mit 301 auf die neue
         # Domain (api.frankfurter.dev) und behaelt dabei die Query-Parameter —
         # ohne Folgen des Redirects kaeme nur HTML statt JSON zurueck.
-        async with httpx.AsyncClient(
-            timeout=FRANKFURTER_TIMEOUT_SECONDS, follow_redirects=True
-        ) as client:
+        # asyncio.timeout on top of httpx: httpx limits every connect and read on
+        # its own, so a slowly dripping answer would never time out there.
+        async with (
+            asyncio.timeout(FRANKFURTER_TIMEOUT_SECONDS),
+            httpx.AsyncClient(
+                timeout=FRANKFURTER_TIMEOUT_SECONDS, follow_redirects=True
+            ) as client,
+        ):
             response = await client.get(
                 FRANKFURTER_URL, params={"from": code, "to": BASE_CURRENCY}
             )
@@ -80,7 +85,7 @@ async def get_exchange_rate(currency: str) -> float:
         # NaN/0/negativ wuerden die EUR-Salden der ganzen Liste verfaelschen
         if not math.isfinite(rate) or rate <= 0:
             raise ValueError(f"unplausibler Kurs {rate}")
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, TimeoutError) as exc:
         logger.error("Kursabruf fuer %s fehlgeschlagen (%s): %s", code, type(exc).__name__, exc)
         raise ExchangeRateError(
             f"Wechselkurs für {code} nicht abrufbar ({type(exc).__name__})"
